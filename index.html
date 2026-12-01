@@ -3490,6 +3490,7 @@ async function renderizarRenovacaoMatricula(el){
     <div class="subtabs" style="margin-bottom:10px;">
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='estudante'?'ativa':''}" data-renovacao-aba="estudante">Estudante</button>
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='turma'?'ativa':''}" data-renovacao-aba="turma">Turma</button>
+      <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='vagas'?'ativa':''}" data-renovacao-aba="vagas">Vagas disponíveis</button>
     </div>
     <div id="conteudo-renovacao"></div>`;
 
@@ -3501,8 +3502,175 @@ async function renderizarRenovacaoMatricula(el){
   }));
 
   const alvo = document.getElementById('conteudo-renovacao');
-  if(ESTADO.renovacaoSubaba === 'turma') renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, turmasOrigem, turmasDestinoExistentes);
+  if(ESTADO.renovacaoSubaba === 'vagas') renderizarRenovacaoVagas(alvo, el, anoOrigem, anoDestino);
+  else if(ESTADO.renovacaoSubaba === 'turma') renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, turmasOrigem, turmasDestinoExistentes);
   else renderizarRenovacaoEstudante(alvo, el, anoOrigem, anoDestino, turmasOrigem);
+}
+
+// ---------------------------------------------------------------
+// VAGAS DISPONÍVEIS NO PRÓXIMO ANO (dentro da Renovação de Matrícula)
+// capacidade (norma do município) − estudantes previstos para cada série, considerando
+// a renovação e as reprovações (confirmadas no Conselho da 4ª unidade ou possíveis, do Pré-Conselho)
+// ---------------------------------------------------------------
+const VAGAS_SERIES = ['GRUPO IV', 'GRUPO V', '1º ANO', '2º ANO', '3º ANO', '4º ANO', '5º ANO', '6º ANO', '7º ANO', '8º ANO', '9º ANO'];
+const VAGAS_PROXIMA = { 'GRUPO IV': 'GRUPO V', 'GRUPO V': '1º ANO', '1º ANO': '2º ANO', '2º ANO': '3º ANO', '3º ANO': '4º ANO', '4º ANO': '5º ANO', '5º ANO': '6º ANO', '6º ANO': '7º ANO', '7º ANO': '8º ANO', '8º ANO': '9º ANO', '9º ANO': null };
+const vagasSerieDe = (nomeTurma) => extrairSerie(nomeTurma || '').replace(/°/g, 'º').toUpperCase();
+const vagasRotuloSerie = (s) => s.replace('GRUPO ', 'Grupo ').replace(' ANO', 'º ano').replace('ºº', 'º');
+
+// Função pura (testável): devolve o quadro por série e por turma.
+function calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos, renovados, resultado, preMarcados, contarPossiveis }){
+  const turmaPorId = {}; turmasOrigem.forEach(t => { turmaPorId[t.id] = t; });
+  const q = {}; VAGAS_SERIES.forEach(s => { q[s] = { serie: s, promovidos: 0, retidos: 0, possiveis: 0, renovados: 0, turmas: [] }; });
+  let semSerie = 0, concluintes = 0;
+  alunos.forEach(a => {
+    const t = turmaPorId[a.turma_id]; if(!t || a.situacao !== 'matriculado') return;
+    const s = vagasSerieDe(t.nome);
+    if(!(s in VAGAS_PROXIMA)){ semSerie++; return; }
+    const res = resultado[a.id];
+    let destino, tipo;
+    if(res === 'retido'){ destino = s; tipo = 'retidos'; }
+    else if(res !== 'aprovado' && contarPossiveis && preMarcados.has(a.id)){ destino = s; tipo = 'possiveis'; }
+    else { destino = VAGAS_PROXIMA[s]; tipo = 'promovidos'; }
+    if(!destino){ concluintes++; return; }          // 9º ano aprovado: segue para o Ensino Médio
+    q[destino][tipo]++;
+    if(renovados.has(a.id)) q[destino].renovados++;
+  });
+  turmasDestino.forEach(t => {
+    const s = vagasSerieDe(t.nome); if(!q[s]) return;
+    q[s].turmas.push({ id: t.id, nome: t.nome, turno: t.turno, capacidade: capacidadeMaximaTurma(t.nome) || 0 });
+  });
+  const linhas = VAGAS_SERIES.map(s => {
+    const x = q[s];
+    x.turmas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+    x.capacidade = x.turmas.reduce((n, t) => n + t.capacidade, 0);
+    x.previstos = x.promovidos + x.retidos + x.possiveis;
+    x.faltam = x.previstos - x.renovados;
+    x.livresPrevistos = x.capacidade - x.previstos;
+    x.livresRenovados = x.capacidade - x.renovados;
+    // Estudantes ainda não foram enturmados em 2027: a ocupação por turma é uma divisão igual dentro da série
+    const n = x.turmas.length;
+    x.turmas.forEach((t, i) => { t.ocupacao = n ? Math.floor(x.previstos / n) + (i < x.previstos % n ? 1 : 0) : 0; t.livres = t.capacidade - t.ocupacao; });
+    return x;
+  }).filter(x => x.turmas.length || x.previstos || x.renovados);
+  const soma = (f) => linhas.reduce((n, x) => n + f(x), 0);
+  const totais = {
+    turmas: soma(x => x.turmas.length), capacidade: soma(x => x.capacidade), previstos: soma(x => x.previstos), renovados: soma(x => x.renovados), faltam: soma(x => x.faltam),
+    retidos: soma(x => x.retidos), possiveis: soma(x => x.possiveis), promovidos: soma(x => x.promovidos),
+    livresPrevistos: soma(x => x.livresPrevistos), livresRenovados: soma(x => x.livresRenovados),
+    vagasAbertas: soma(x => Math.max(0, x.livresPrevistos)), faltamVagas: soma(x => Math.max(0, -x.livresPrevistos)),
+    concluintes, semSerie,
+  };
+  return { linhas, totais };
+}
+
+async function renderizarRenovacaoVagas(alvo, el, anoOrigem, anoDestino){
+  alvo.innerHTML = `<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Calculando vagas…</p>`;
+  const turmasOrigem = ESTADO.turmas.filter(t => t.ano_letivo === anoOrigem);
+  const turmasDestino = ESTADO.turmas.filter(t => t.ano_letivo === anoDestino);
+  const [ren, con] = await Promise.all([
+    supabase.from('renovacoes_matricula').select('aluno_id').eq('ano_letivo_destino', anoDestino),
+    supabase.from('conselho_classe').select('aluno_id, bimestre, resultado, disciplinas_recuperacao').eq('ano_letivo', anoOrigem).in('bimestre', [4, 5]),
+  ]);
+  if(ren.error || con.error){ alvo.innerHTML = `<div class="msg-erro">${esc((ren.error || con.error).message)}</div>`; return; }
+  const renovados = new Set((ren.data || []).map(r => r.aluno_id));
+  const resultado = {}, preMarcados = new Set();
+  (con.data || []).forEach(r => {
+    if(r.bimestre === 4 && r.resultado) resultado[r.aluno_id] = r.resultado;
+    if(r.bimestre === 5 && Array.isArray(r.disciplinas_recuperacao) && r.disciplinas_recuperacao.length) preMarcados.add(r.aluno_id);
+  });
+  const contarPossiveis = ESTADO.vagasContarPossiveis !== false;
+  const { linhas, totais } = calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos: ESTADO.alunos, renovados, resultado, preMarcados, contarPossiveis });
+  const nRetidosFinais = Object.values(resultado).filter(r => r === 'retido').length;
+  const nPre = [...preMarcados].filter(id => resultado[id] !== 'aprovado' && resultado[id] !== 'retido').length;
+  ESTADO.vagasCache = { linhas, totais, anoOrigem, anoDestino, contarPossiveis, nPre, nRetidosFinais };
+
+  const cor = (v) => v < 0 ? '#B4432E' : v === 0 ? '#8A5A00' : '#1F6B3A';
+  const livre = (v) => `<b style="color:${cor(v)};">${v < 0 ? '−' + Math.abs(v) + ' (faltam)' : v}</b>`;
+  const th = (t, tip) => `<th style="text-align:right;padding:7px 8px;font-size:12px;color:#111827;white-space:normal;" ${tip ? `title="${esc(tip)}"` : ''}>${t}</th>`;
+  const td = (v, extra = '') => `<td style="text-align:right;padding:6px 8px;font-size:13px;color:#111827;${extra}">${v}</td>`;
+
+  alvo.innerHTML = `
+    <div class="painel" style="padding:12px 16px;margin-bottom:10px;font-size:13.5px;color:#111827;line-height:1.55;">
+      <b>Vagas para ${anoDestino}</b> = capacidade das turmas criadas para ${anoDestino} (norma do município: Grupo IV e V = 20; 1º ao 3º ano = 25; 4º e 5º ano = 30; 6º ao 9º ano = 35) menos os estudantes que devem ocupar cada série.
+      Quem é aprovado vai para a série seguinte, <b>quem é reprovado repete a série</b> e o 9º ano aprovado sai para o Ensino Médio.
+      <div style="margin-top:6px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+        <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="vagas-possiveis" ${contarPossiveis ? 'checked' : ''} /> Contar como reprovados os <b>possíveis reprovados do Pré-Conselho</b> (${nPre} estudante(s) ainda sem resultado final)</label>
+        <button class="botao secundario pequeno" id="vagas-imprimir" style="width:auto;">🖨️ Imprimir resumo de vagas</button>
+      </div>
+      <div style="font-size:12.5px;color:#374151;margin-top:6px;">Reprovações já confirmadas no Conselho da 4ª unidade: <b>${nRetidosFinais}</b>. Não inclui estudantes novos (transferências e matrículas novas): as vagas livres abaixo são justamente as que podem receber esses estudantes.</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;">
+      ${[['Turmas criadas para ' + anoDestino, totais.turmas, '#111827'], ['Capacidade total', totais.capacidade, '#111827'], ['Estudantes previstos', totais.previstos, '#1D4E9B'], ['Já renovaram', totais.renovados + ' de ' + totais.previstos, '#1F6B3A'], ['Vagas livres (geral)', totais.livresPrevistos, cor(totais.livresPrevistos)]].map(([t, v, c]) => `<div class="painel" style="padding:10px 12px;"><div style="font-size:12.5px;color:#374151;">${t}</div><div style="font-size:26px;font-weight:800;color:${c};">${v}</div></div>`).join('')}
+    </div>
+    ${totais.faltamVagas ? `<div class="msg-erro" style="margin-bottom:10px;">⚠ Faltam <b>${totais.faltamVagas}</b> vaga(s) em séries que têm mais estudantes previstos do que a capacidade das turmas criadas. Veja as linhas em vermelho: pode ser preciso criar turma, abrir exceção ou redistribuir.</div>` : ''}
+    <div class="painel" style="padding:0;overflow:auto;margin-bottom:12px;">
+      <div style="padding:10px 14px;border-bottom:1px solid var(--borda);"><b>Resumo por série</b></div>
+      <table style="width:100%;border-collapse:collapse;min-width:900px;">
+        <thead><tr style="background:var(--areia-escura);">
+          <th style="text-align:left;padding:7px 8px;font-size:12px;color:#111827;">Série em ${anoDestino}</th>
+          ${th('Turmas')}${th('Capacidade')}
+          ${th('Vêm da série anterior', 'Aprovados da série anterior que passam para esta série')}${th('Repetem (reprovados)', 'Reprovados confirmados no Conselho da 4ª unidade')}${th('Possíveis reprovados', 'Marcados no Pré-Conselho, ainda sem resultado final')}
+          ${th('Previstos')}${th('Já renovaram')}${th('Faltam renovar')}
+          ${th('Vagas livres (todos os previstos)', 'Capacidade − estudantes previstos (quem ainda não renovou guarda a vaga)')}${th('Vagas livres (só renovados)', 'Capacidade − só quem já renovou a matrícula')}
+        </tr></thead>
+        <tbody>${linhas.map(x => `<tr style="border-bottom:1px solid var(--borda);${x.livresPrevistos < 0 ? 'background:#FDF3F1;' : ''}">
+          <td style="padding:6px 8px;font-size:13px;color:#111827;font-weight:700;">${esc(vagasRotuloSerie(x.serie))}${x.turmas.length ? '' : ' <span style="font-size:11px;color:#B4432E;">(sem turma criada)</span>'}</td>
+          ${td(x.turmas.length)}${td(x.capacidade)}${td(x.promovidos)}${td(x.retidos)}${td(x.possiveis)}${td('<b>' + x.previstos + '</b>')}${td(x.renovados)}${td(x.faltam)}${td(livre(x.livresPrevistos))}${td(livre(x.livresRenovados))}
+        </tr>`).join('')}
+        <tr style="background:var(--areia-escura);font-weight:800;">
+          <td style="padding:7px 8px;font-size:13px;color:#111827;">GERAL</td>
+          ${td(totais.turmas)}${td(totais.capacidade)}${td(totais.promovidos)}${td(totais.retidos)}${td(totais.possiveis)}${td(totais.previstos)}${td(totais.renovados)}${td(totais.faltam)}${td(livre(totais.livresPrevistos))}${td(livre(totais.livresRenovados))}
+        </tr></tbody>
+      </table>
+    </div>
+    <div class="painel" style="padding:0;overflow:auto;">
+      <div style="padding:10px 14px;border-bottom:1px solid var(--borda);"><b>Vagas por turma de ${anoDestino}</b> <span style="font-size:12.5px;color:#374151;">— estimativa: os estudantes ainda não foram enturmados em ${anoDestino}, então os previstos de cada série foram divididos igualmente entre as suas turmas.</span></div>
+      <table style="width:100%;border-collapse:collapse;min-width:640px;">
+        <thead><tr style="background:var(--areia-escura);"><th style="text-align:left;padding:7px 8px;font-size:12px;color:#111827;">Turma</th><th style="text-align:left;padding:7px 8px;font-size:12px;color:#111827;">Turno</th>${th('Capacidade')}${th('Ocupação estimada')}${th('Vagas livres estimadas')}</tr></thead>
+        <tbody>${linhas.filter(x => x.turmas.length).map(x => x.turmas.map(t => `<tr style="border-bottom:1px solid var(--borda);${t.livres < 0 ? 'background:#FDF3F1;' : ''}">
+          <td style="padding:6px 8px;font-size:13px;color:#111827;font-weight:700;">${esc(t.nome)}</td><td style="padding:6px 8px;font-size:12.5px;color:#111827;">${esc(t.turno || '')}</td>${td(t.capacidade)}${td(t.ocupacao)}${td(livre(t.livres))}</tr>`).join('')).join('')}
+        </tbody>
+      </table>
+    </div>`;
+
+  alvo.querySelector('#vagas-possiveis').addEventListener('change', (e) => { ESTADO.vagasContarPossiveis = e.target.checked; renderizarRenovacaoVagas(alvo, el, anoOrigem, anoDestino); });
+  alvo.querySelector('#vagas-imprimir').addEventListener('click', () => {
+    const janela = window.open('', '_blank');
+    if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+    janela.document.write(htmlImpressaoVagas(ESTADO.vagasCache));
+    janela.document.close();
+  });
+}
+
+function htmlImpressaoVagas(c){
+  const { linhas, totais, anoDestino, anoOrigem, contarPossiveis, nPre, nRetidosFinais } = c;
+  const v = (n) => n < 0 ? `−${Math.abs(n)} (faltam)` : String(n);
+  const linhaSerie = (x) => `<tr><td style="font-weight:700;">${esc(vagasRotuloSerie(x.serie))}${x.turmas.length ? '' : ' (sem turma)'}</td><td class="n">${x.turmas.length}</td><td class="n">${x.capacidade}</td><td class="n">${x.promovidos}</td><td class="n">${x.retidos}</td><td class="n">${x.possiveis}</td><td class="n"><b>${x.previstos}</b></td><td class="n">${x.renovados}</td><td class="n">${x.faltam}</td><td class="n"><b>${v(x.livresPrevistos)}</b></td><td class="n">${v(x.livresRenovados)}</td></tr>`;
+  const turmas = linhas.filter(x => x.turmas.length).map(x => x.turmas.map(t => `<tr><td style="font-weight:700;">${esc(t.nome)}</td><td>${esc(t.turno || '')}</td><td class="n">${t.capacidade}</td><td class="n">${t.ocupacao}</td><td class="n"><b>${v(t.livres)}</b></td></tr>`).join('')).join('');
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Vagas ${anoDestino}</title>
+  <style>
+    @page{ size:A4 portrait; margin:10mm; }
+    *{ box-sizing:border-box; } body{ font-family:Arial,Helvetica,sans-serif; color:#000; font-size:12px; margin:0; }
+    table.l{ width:100%; border-collapse:collapse; margin-top:6px; }
+    table.l th, table.l td{ border:0.3mm solid #000; padding:4px 5px; color:#000; }
+    table.l th{ background:#e5e5e5; font-size:11px; text-align:center; } td.n{ text-align:right; }
+    h3{ font-size:13.5px; margin:12px 0 2px; } tr{ page-break-inside:avoid; }
+  </style></head><body>
+  <table style="width:100%;border-collapse:collapse;"><tr>
+    <td style="width:64px;"><img src="${LOGO_PREFEITURA_URL}" style="width:56px;height:56px;" /></td>
+    <td style="text-align:center;"><div style="font-size:16px;font-weight:800;">ESCOLA MUNICIPAL JAIME GONÇALVES BOLD</div>
+      <div style="font-size:15px;font-weight:800;margin-top:2px;">VAGAS DISPONÍVEIS PARA ${anoDestino}</div>
+      <div style="font-size:12px;font-weight:700;margin-top:2px;">Após a renovação de matrícula e as reprovações — situação em ${esc(formatarDataBR(hojeISO()))}</div></td>
+    <td style="width:64px;text-align:right;"><img src="${LOGO_ESCOLA_URL}" style="width:56px;height:56px;" /></td></tr></table>
+  <p style="margin:8px 0 2px;font-size:12px;"><b>Capacidade:</b> ${totais.capacidade} em ${totais.turmas} turmas &nbsp;|&nbsp; <b>Previstos:</b> ${totais.previstos} &nbsp;|&nbsp; <b>Já renovaram:</b> ${totais.renovados} &nbsp;|&nbsp; <b>Vagas livres (geral):</b> ${v(totais.livresPrevistos)}</p>
+  <p style="margin:2px 0;font-size:11px;">Reprovados confirmados: ${nRetidosFinais}. ${contarPossiveis ? `Contados como reprovados os ${nPre} possível(is) do Pré-Conselho.` : 'Possíveis reprovados do Pré-Conselho não contados.'} Não inclui estudantes novos.</p>
+  <h3>Resumo por série</h3>
+  <table class="l"><thead><tr><th style="text-align:left;">Série em ${anoDestino}</th><th>Turmas</th><th>Capac.</th><th>Vêm da série anterior</th><th>Repetem</th><th>Possíveis reprov.</th><th>Previstos</th><th>Já renov.</th><th>Faltam renovar</th><th>Vagas livres</th><th>Livres (só renov.)</th></tr></thead>
+  <tbody>${linhas.map(linhaSerie).join('')}
+  <tr style="font-weight:800;background:#f0f0f0;"><td>GERAL</td><td class="n">${totais.turmas}</td><td class="n">${totais.capacidade}</td><td class="n">${totais.promovidos}</td><td class="n">${totais.retidos}</td><td class="n">${totais.possiveis}</td><td class="n">${totais.previstos}</td><td class="n">${totais.renovados}</td><td class="n">${totais.faltam}</td><td class="n">${v(totais.livresPrevistos)}</td><td class="n">${v(totais.livresRenovados)}</td></tr></tbody></table>
+  <h3>Vagas por turma (estimativa: previstos divididos igualmente entre as turmas da série)</h3>
+  <table class="l"><thead><tr><th style="text-align:left;">Turma</th><th style="text-align:left;">Turno</th><th>Capacidade</th><th>Ocupação estimada</th><th>Vagas livres</th></tr></thead><tbody>${turmas}</tbody></table>
+  <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`;
 }
 
 function renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, turmasOrigem, turmasDestinoExistentes){
