@@ -1422,7 +1422,7 @@ async function exportarAlunosSelecionadosXLSX(btn){
         'Nome completo': a.nome || '',
         'Filiação / Responsável': filiacao,
         'Data de Nascimento': fmtData(a.data_nascimento) || '',
-        'CPF': a.cpf || '',
+        'CPF': a.cpf ? cpfParaExibir(a.cpf) : '',
         'Endereço': endereco,
         'Telefone para contato': telefone,
       };
@@ -1449,7 +1449,7 @@ function alunosFiltrados(){
   return ESTADO.alunos.filter(a => {
     if(ESTADO.filtroTurma && a.turma_id !== ESTADO.filtroTurma) return false;
     if(ESTADO.filtroSituacao && (a.situacao||'matriculado') !== ESTADO.filtroSituacao) return false;
-    if(busca && !a.nome.toLowerCase().includes(busca) && !(a.cpf||'').includes(busca)) return false;
+    if(busca && !a.nome.toLowerCase().includes(busca) && !(podeVerCpfCompleto() && (a.cpf||'').includes(busca))) return false;
     return true;
   });
 }
@@ -1495,7 +1495,7 @@ function renderizarAlunos(el){
     </div>` : ''}
     <div class="painel">
       <div class="barra">
-        <input type="text" id="busca-aluno" placeholder="Buscar por nome ou CPF…" value="${esc(ESTADO.buscaAlunos)}" />
+        <input type="text" id="busca-aluno" placeholder="${podeVerCpfCompleto() ? 'Buscar por nome ou CPF…' : 'Buscar por nome…'}" value="${esc(ESTADO.buscaAlunos)}" />
         <select id="filtro-turma"><option value="">Todas as turmas</option>${opcoesTurma}</select>
         <select id="filtro-situacao">
           <option value="" ${!ESTADO.filtroSituacao?'selected':''}>Todas as situações</option>
@@ -2142,7 +2142,7 @@ async function abrirFichaAluno(id){
       <div class="ficha-linha"><span>Situação</span><span>${situacaoPill(a.situacao)}</span></div>
       ${['transferido','cancelado'].includes(a.situacao) ? `<div class="ficha-linha"><span>${a.situacao === 'transferido' ? 'Data da transferência' : 'Data do cancelamento'}</span><span>${(a.data_situacao || a.data_transferencia) ? fmtData(a.data_situacao || a.data_transferencia) : '<span style="color:var(--texto-suave);font-weight:400;">não informada</span>'}</span></div>` : ''}
       <div class="ficha-linha"><span>Data de nascimento</span><span>${fmtData(a.data_nascimento)}</span></div>
-      <div class="ficha-linha"><span>CPF</span><span>${esc(a.cpf||'—')}</span></div>
+      <div class="ficha-linha"><span>CPF</span><span>${cpfOculto(a.cpf)}</span></div>
       <div class="ficha-linha"><span>Sexo</span><span>${rotuloSexo(a.sexo)}</span></div>
       <div class="ficha-linha"><span>Naturalidade</span><span>${esc(a.naturalidade||'—')}${a.uf_naturalidade?'/'+esc(a.uf_naturalidade):''}</span></div>
       <div class="ficha-linha"><span>Matrícula</span><span>${fmtData(a.data_matricula)}</span></div>
@@ -2290,7 +2290,7 @@ async function imprimirFichaMatricula(a){
         ${cel('CEP', esc(a.cep||''), 2)}
         ${cel('ZONA', esc(a.zona||''), 2)}
         ${cel('DATA DE NASCIMENTO', fmtData(a.data_nascimento), 2)}
-        ${cel('CPF', esc(a.cpf||''), 2)}
+        ${cel('CPF', esc(a.cpf ? cpfParaExibir(a.cpf) : ''), 2)}
         ${cel('NATURALIDADE', esc(a.naturalidade||''), 2)}
         ${cel('UF', esc(a.uf_naturalidade||''), 2)}
 
@@ -2464,7 +2464,7 @@ async function imprimirAutorizacoes(a){
       <p>
         Eu, <span class="campo-linha">${esc(nomeResponsavel) || '&nbsp;'.repeat(60)}</span>,
         portador(a) do RG nº <span class="campo-linha">${esc(rgResponsavel) || '&nbsp;'.repeat(16)}</span>,
-        ${cpfResponsavel ? `inscrito(a) no CPF sob nº <span class="campo-linha">${esc(cpfResponsavel)}</span>, ` : `inscrito(a) no CPF sob nº <span class="campo-linha">${'&nbsp;'.repeat(20)}</span>, `}
+        ${cpfResponsavel ? `inscrito(a) no CPF sob nº <span class="campo-linha">${esc(cpfParaExibir(cpfResponsavel))}</span>, ` : `inscrito(a) no CPF sob nº <span class="campo-linha">${'&nbsp;'.repeat(20)}</span>, `}
         residente à <span class="campo-linha">${esc(enderecoAluno) || '&nbsp;'.repeat(30)}</span>,
         bairro <span class="campo-linha">${esc(a.bairro||'') || '&nbsp;'.repeat(20)}</span>,
         Município <span class="campo-linha">${esc(a.cidade||'Paulista')}</span>,
@@ -2957,7 +2957,7 @@ function imprimirFichaFuncional(f){
         <td><div class="h">TELEFONE (Emergência)</div><div class="val">${tel(f.telefone_emergencia)}</div></td>
         <td><div class="h">MUNICÍPIO DE NASCIMENTO:</div><div class="val">${v(f.municipio_nascimento)}</div></td>
         <td><div class="h">UF:</div><div class="val">${v(f.uf_nascimento)}</div></td></tr>
-    <tr><td colspan="3"><div class="h">CPF:</div><div class="val">${v(f.cpf)}</div></td>
+    <tr><td colspan="3"><div class="h">CPF:</div><div class="val">${v(f.cpf ? cpfParaExibir(f.cpf) : '')}</div></td>
         <td><div class="h">IDENTIDADE / RG:</div><div class="val">${v(f.rg)}</div></td>
         <td><div class="h">ÓRGÃO EXPEDITOR: &nbsp; UF:</div><div class="val">${v(f.orgao_expedidor)}${f.rg_uf ? ' / ' + v(f.rg_uf) : ''}</div></td></tr>
     <tr><td colspan="5"><div class="h">FILIAÇÃO:</div>
@@ -3097,7 +3097,7 @@ async function carregarListaArquivoMorto(el){
       </td>
     </tr>
     ${temDetalhes ? `<tr id="detalhes-am-${r.id}" style="display:none;"><td colspan="6" style="background:var(--areia);font-size:12.5px;padding:8px 12px;">
-      ${r.cpf ? `<b>CPF:</b> ${esc(r.cpf)} &nbsp; ` : ''}${r.nome_mae ? `<b>Mãe:</b> ${esc(r.nome_mae)} &nbsp; ` : ''}${r.nome_pai ? `<b>Pai:</b> ${esc(r.nome_pai)} &nbsp; ` : ''}${r.naturalidade ? `<b>Naturalidade:</b> ${esc(r.naturalidade)}${r.uf_naturalidade ? '/'+esc(r.uf_naturalidade) : ''} &nbsp; ` : ''}${r.ultima_turma ? `<b>Última turma:</b> ${esc(r.ultima_turma)} &nbsp; ` : ''}${r.rg ? `<b>RG:</b> ${esc(r.rg)}` : ''}${r.observacoes ? `<br/><b>Observações:</b> ${esc(r.observacoes)}` : ''}
+      ${r.cpf ? `<b>CPF:</b> ${cpfOculto(r.cpf)} &nbsp; ` : ''}${r.nome_mae ? `<b>Mãe:</b> ${esc(r.nome_mae)} &nbsp; ` : ''}${r.nome_pai ? `<b>Pai:</b> ${esc(r.nome_pai)} &nbsp; ` : ''}${r.naturalidade ? `<b>Naturalidade:</b> ${esc(r.naturalidade)}${r.uf_naturalidade ? '/'+esc(r.uf_naturalidade) : ''} &nbsp; ` : ''}${r.ultima_turma ? `<b>Última turma:</b> ${esc(r.ultima_turma)} &nbsp; ` : ''}${r.rg ? `<b>RG:</b> ${esc(r.rg)}` : ''}${r.observacoes ? `<br/><b>Observações:</b> ${esc(r.observacoes)}` : ''}
     </td></tr>` : ''}`;
   }).join('');
 
@@ -3376,7 +3376,7 @@ async function renderizarNovoArquivoInativo(el){
       <div class="secao-titulo" style="margin-top:14px;">3. Confira os dados e confirme</div>
       <div style="background:var(--areia);border-radius:8px;padding:12px 14px;font-size:13.5px;line-height:1.8;">
         <b>${esc(aluno.nome)}</b><br/>
-        Nascimento: ${fmtData(aluno.data_nascimento)} &nbsp;|&nbsp; CPF: ${esc(aluno.cpf || '—')} &nbsp;|&nbsp; RG: ${esc(aluno.rg || '—')}<br/>
+        Nascimento: ${fmtData(aluno.data_nascimento)} &nbsp;|&nbsp; CPF: ${esc(aluno.cpf ? cpfParaExibir(aluno.cpf) : '—')} &nbsp;|&nbsp; RG: ${esc(aluno.rg || '—')}<br/>
         Mãe: ${esc(mae || '—')} &nbsp;|&nbsp; Pai: ${esc(pai || '—')}<br/>
         Naturalidade: ${esc(natural)} &nbsp;|&nbsp; Última turma: ${esc(turma ? turma.nome : '—')}
       </div>
@@ -4116,7 +4116,7 @@ const COLUNAS_RELACAO_FUNCIONARIOS = [
   { chave: 'funcao', rotulo: 'Função', largura: '16%', valor: f => f.funcao || '—', padrao: true },
   { chave: 'cargo', rotulo: 'Cargo', largura: '14%', valor: f => f.cargo || '—' },
   { chave: 'vinculo', rotulo: 'Vínculo', largura: '12%', valor: f => f.vinculo ? rotuloVinculo(f.vinculo) : '—' },
-  { chave: 'cpf', rotulo: 'CPF', largura: '12%', valor: f => f.cpf || '—' },
+  { chave: 'cpf', rotulo: 'CPF', largura: '12%', valor: f => cpfParaExibir(f.cpf) },
   { chave: 'rg', rotulo: 'RG', largura: '12%', valor: f => f.rg || '—' },
   { chave: 'telefone', rotulo: 'Telefone', largura: '13%', valor: f => f.telefone || '—', padrao: true },
   { chave: 'email', rotulo: 'E-mail', largura: '18%', valor: f => f.email || '—' },
@@ -4770,7 +4770,7 @@ function abrirFichaFuncionario(f){
       <div class="ficha-linha"><span>Categoria</span><span>${f.categoria ? esc(rotuloCategoria(f.categoria)) : '—'}</span></div>
       <div class="ficha-linha"><span>Empresa contratante</span><span>${esc(f.empresa_contratante||'—')}</span></div>
       <div class="ficha-linha"><span>Data de nascimento</span><span>${fmtData(f.data_nascimento)}</span></div>
-      <div class="ficha-linha"><span>CPF</span><span>${esc(f.cpf||'—')}</span></div>
+      <div class="ficha-linha"><span>CPF</span><span>${cpfOculto(f.cpf)}</span></div>
       <div class="ficha-linha"><span>RG</span><span>${esc(f.rg||'—')}${f.orgao_expedidor?' / '+esc(f.orgao_expedidor):''}${f.rg_uf?' / '+esc(f.rg_uf):''}</span></div>
       <div class="ficha-linha"><span>Sexo</span><span>${rotuloSexo(f.sexo)}</span></div>
       <div class="ficha-linha"><span>Cor/raça</span><span>${esc(f.cor_raca||'—')}</span></div>
@@ -11021,6 +11021,28 @@ async function abrirModalGerarComunicadoOcorrencia(registro, alunoPrincipal){
 // ---------------------------------------------------------------
 // RELATÓRIOS — impressão de documentos por turma
 // ---------------------------------------------------------------
+// ---- Proteção do CPF: na tela fica mascarado; só administrador e secretaria podem revelar ----
+function podeVerCpfCompleto(){ const r = ESTADO.perfil && ESTADO.perfil.role; return r === 'admin' || r === 'secretaria'; }
+function mascararCpf(c){ const d = String(c || '').replace(/\D/g, ''); if(!d) return '—'; return d.length === 11 ? `•••.•••.•••-${d.slice(9)}` : '••••••••'; }
+// Para documentos impressos e relatórios: perfis sem permissão nunca recebem o CPF completo
+function cpfParaExibir(c){ if(!c) return '—'; return podeVerCpfCompleto() ? c : mascararCpf(c); }
+// Para a tela: mascarado, com botão de olho (só para quem pode) que mostra por 15 segundos
+function cpfOculto(c){
+  if(!c) return '—';
+  const m = mascararCpf(c);
+  if(!podeVerCpfCompleto()) return `<span>${esc(m)}</span>`;
+  return `<span class="cpf-oculto" data-mascara="${esc(m)}" data-cpf="${esc(c)}">${esc(m)}</span> <button type="button" class="cpf-olho" title="Mostrar ou ocultar o CPF" aria-label="Mostrar ou ocultar o CPF" style="border:0;background:none;cursor:pointer;font-size:14px;padding:0 2px;">👁</button>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.cpf-olho'); if(!b) return;
+  const sp = b.previousElementSibling; if(!sp || !sp.classList.contains('cpf-oculto')) return;
+  const mostrando = sp.textContent === sp.dataset.cpf;
+  clearTimeout(sp._t);
+  if(mostrando){ sp.textContent = sp.dataset.mascara; return; }
+  sp.textContent = sp.dataset.cpf;
+  sp._t = setTimeout(() => { sp.textContent = sp.dataset.mascara; }, 15000);
+});
+
 function calcularIdade(dataNascISO){
   if(!dataNascISO) return '—';
   const hoje = new Date();
@@ -14866,9 +14888,10 @@ async function carregarListaConselhoClasse(el){
 
   alvo.innerHTML = `
     ${avisoPre}
-    <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;padding-bottom:8px;">
-      <div id="msg-salvar-conselho-tudo"></div>
-      <button class="botao terracota pequeno" id="btn-salvar-conselho-tudo" style="width:auto;">💾 Salvar todos</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:8px;flex-wrap:wrap;">
+      <div id="resumo-marcados-conselho" style="font-size:14px;color:#111827;"></div>
+      <div style="display:flex;align-items:center;gap:12px;"><div id="msg-salvar-conselho-tudo"></div>
+      <button class="botao terracota pequeno" id="btn-salvar-conselho-tudo" style="width:auto;">💾 Salvar todos</button></div>
     </div>
     <div style="overflow:auto;max-height:65vh;border:1px solid var(--borda);border-radius:8px;">
       <table style="border-collapse:collapse;white-space:nowrap;">
@@ -14883,9 +14906,18 @@ async function carregarListaConselhoClasse(el){
       </table>
     </div>`;
 
+  // Percentual de estudantes marcados (com pelo menos uma disciplina marcada nesta etapa), atualizado na hora
+  const atualizarResumoMarcados = () => {
+    const linhas = alvo.querySelectorAll('[data-linha-conselho]');
+    const marcados = Array.from(linhas).filter(l => l.querySelector('.chk-disciplina-recuperacao:checked')).length;
+    const pct = linhas.length ? (marcados / linhas.length) * 100 : 0;
+    const rotulo = ESTADO.conselhoBimestre === BIMESTRE_PRE_CONSELHO ? 'com risco de reprovação por média' : 'em recuperação';
+    document.getElementById('resumo-marcados-conselho').innerHTML = `<b>${marcados} de ${linhas.length}</b> estudantes marcados ${rotulo} — <b style="font-size:16px;color:${pct >= 50 ? '#B4432E' : pct >= 25 ? '#8A5A00' : '#1F6B3A'};">${pct.toFixed(1).replace('.', ',')}%</b>`;
+  };
   alvo.querySelectorAll('.chk-disciplina-recuperacao').forEach(chk => {
-    chk.addEventListener('change', () => { chk.parentElement.style.background = chk.checked ? '#FBE0DC' : ''; });
+    chk.addEventListener('change', () => { chk.parentElement.style.background = chk.checked ? '#FBE0DC' : ''; atualizarResumoMarcados(); });
   });
+  atualizarResumoMarcados();
   alvo.querySelectorAll('.btn-obs-conselho').forEach(btn => {
     btn.addEventListener('click', () => abrirModalObservacaoConselho(btn.closest('[data-linha-conselho]')));
   });
@@ -14928,7 +14960,7 @@ function montarLinhaConselhoAluno(aluno, registro, disciplinasTurma, frequenciaA
   const corFrequencia = pctFrequencia === null ? 'var(--texto-suave)' : pctFrequencia < 75 ? '#B4432E' : pctFrequencia < 90 ? '#D98A1F' : '#2E7D5B';
   return `
     <tr data-linha-conselho="${aluno.id}" style="border-bottom:1px solid var(--borda);">
-      <td style="padding:5px 10px;font-size:12.5px;white-space:nowrap;">${esc(aluno.nome)}${aluno.aee ? ' <span class="pill azul" style="font-size:10px;padding:1px 6px;">AEE</span>' : ''}${eh4 && refDisc.size ? ' <span title="Indicado no Pré-Conselho: pode ser reprovado por média em ' + esc([...refDisc].join(', ')) + '" style="display:inline-block;background:#B4432E;color:#fff;font-size:10px;font-weight:800;padding:1px 6px;border-radius:8px;">PRÉ-CONSELHO</span>' : ''}</td>
+      <td style="padding:5px 10px;font-size:12.5px;white-space:nowrap;">${esc(aluno.nome)}${calcularIdade(aluno.data_nascimento) !== '—' ? ` <span title="Idade do estudante" style="font-size:11.5px;color:var(--texto-suave);font-weight:600;">· ${esc(calcularIdade(aluno.data_nascimento))}</span>` : ''}${aluno.aee ? ' <span class="pill azul" style="font-size:10px;padding:1px 6px;">AEE</span>' : ''}${eh4 && refDisc.size ? ' <span title="Indicado no Pré-Conselho: pode ser reprovado por média em ' + esc([...refDisc].join(', ')) + '" style="display:inline-block;background:#B4432E;color:#fff;font-size:10px;font-weight:800;padding:1px 6px;border-radius:8px;">PRÉ-CONSELHO</span>' : ''}</td>
       <td style="text-align:center;padding:4px;font-size:12px;font-weight:700;color:${corFrequencia};" title="Frequência no ano letivo">${pctFrequencia === null ? '—' : pctFrequencia + '%'}</td>
       ${disciplinasTurma.map(d => `
         <td style="text-align:center;padding:4px;${disciplinasMarcadas.has(d) ? 'background:#FBE0DC;' : ''}${eh4 && refDisc.has(d) ? 'box-shadow:inset 0 0 0 2px #B4432E;' : ''}"${eh4 && refDisc.has(d) ? ' title="Indicada no Pré-Conselho (risco de reprovação por média)"' : ''}>
@@ -16645,11 +16677,11 @@ async function imprimirAutorizacoesLGPD(idsTurmas, opc){
       <div class="secao">IDENTIFICAÇÃO DO(A) TITULAR E DO(A) RESPONSÁVEL LEGAL</div>
       <div class="bloco">Criança ou adolescente (Titular dos Dados)</div>
       ${linha('Nome Completo:', a ? a.nome : '')}
-      ${linha('CPF (Obrigatório):', a ? a.cpf : '', '55%')}
+      ${linha('CPF (Obrigatório):', a && a.cpf ? cpfParaExibir(a.cpf) : '', '55%')}
       <div class="lin"><span class="rot">Data de Nascimento:</span><span class="dt">${a && a.data_nascimento ? formatarDataBR(a.data_nascimento) : dataBlank}</span></div>
       <div class="bloco" style="margin-top:7px;">Responsável Legal</div>
       ${linha('Nome Completo:', r ? r.nome : '')}
-      ${linha('CPF:', r ? r.cpf : '', '55%')}
+      ${linha('CPF:', r && r.cpf ? cpfParaExibir(r.cpf) : '', '55%')}
       ${linha('Telefone/E-mail para Contato:', contato, '', true)}
       <div class="lin"><span class="rot">Local:</span><span class="val">&nbsp;</span><span class="rot" style="margin-left:10px;">Data:</span><span class="dt">${dataBlank}</span></div>
       <div style="margin-top:5mm">${linha('Assinatura do(a) Responsável Legal:', '')}</div>
@@ -17274,7 +17306,7 @@ const COLUNAS_LISTA_PASTA = [
   { id:'nasc', rotulo:'Data nasc.', larg:11, padrao:true, valor: a => a.data_nascimento ? formatarDataBR(a.data_nascimento) : '—' },
   { id:'idade', rotulo:'Idade', larg:8, padrao:true, valor: a => calcularIdade(a.data_nascimento) },
   { id:'fone', rotulo:'Fone', larg:13, padrao:true, valor: a => a.telefone || '—' },
-  { id:'cpf', rotulo:'CPF', larg:15, valor: a => a.cpf || '—' },
+  { id:'cpf', rotulo:'CPF', larg:15, valor: a => cpfParaExibir(a.cpf) },
   { id:'rg', rotulo:'RG', larg:11, valor: a => a.rg || '—' },
   { id:'nis', rotulo:'NIS', larg:12, valor: a => a.nis || '—' },
   { id:'sus', rotulo:'Cartão SUS', larg:14, valor: a => a.sus || '—' },
