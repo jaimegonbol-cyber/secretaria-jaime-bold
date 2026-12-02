@@ -10634,6 +10634,12 @@ function abrirModalNovaOcorrencia(aluno, conteudo, elPai, registroExistente){
         <div class="campo" id="campo-oc-espaco-outro" style="display:${editando && registroExistente.espaco==='outro'?'':'none'};"><label>Qual espaço?</label><input type="text" id="oc-espaco-outro" value="${editando ? esc(registroExistente.espaco_outro||'') : ''}" /></div>
       </div>
       <div class="campo"><label>Professor(a)</label><input type="text" id="oc-professor" list="lista-professores-oc" autocomplete="off" placeholder="Clique para escolher o professor(a) cadastrado ou digite o nome" value="${editando ? esc(registroExistente.professor||'') : ''}" /></div>
+      <div class="campo"><label>Gestor(a)</label>
+        <select id="oc-gestao">
+          <option value="gestora" ${(editando && registroExistente.gestao_tipo ? registroExistente.gestao_tipo : (ESTADO.docAssinatura||'gestora'))==='gestora'?'selected':''}>${esc(GESTAO_ASSINATURA.gestora.nome)} — Gestora Escolar</option>
+          <option value="vice" ${(editando && registroExistente.gestao_tipo ? registroExistente.gestao_tipo : (ESTADO.docAssinatura||'gestora'))==='vice'?'selected':''}>${esc(GESTAO_ASSINATURA.vice.nome)} — Vice-Gestor Escolar</option>
+        </select>
+      </div>
       <datalist id="lista-professores-oc">${ESTADO.funcionarios.filter(f => f.ativo !== false && (f.funcao||'').toLowerCase().includes('professor')).slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(f => `<option value="${esc(f.nome)}"></option>`).join('')}</datalist>
       <div class="campo">
         <label>Qualificação da ocorrência</label>
@@ -10750,6 +10756,7 @@ function abrirModalNovaOcorrencia(aluno, conteudo, elPai, registroExistente){
       espaco: document.getElementById('oc-espaco').value,
       espaco_outro: document.getElementById('oc-espaco').value === 'outro' ? document.getElementById('oc-espaco-outro').value.trim() : null,
       professor: document.getElementById('oc-professor').value.trim() || null,
+      gestao_tipo: document.getElementById('oc-gestao').value || null,
       qualificacoes,
       outras_texto: outrasCheck ? outrasTexto : null,
       observacoes: document.getElementById('oc-observacoes').value.trim() || null,
@@ -10894,6 +10901,7 @@ function montarBlocoFichaOcorrencia(r, aluno, comQuebra){
         <span>( ${r.espaco==='outro'?'X':'&nbsp;'} ) Outro: ${r.espaco==='outro' ? esc(r.espaco_outro||'') : '_______________'}</span>
       </div>
       <div class="linha-dados"><span><b>Professor:</b> <b>${esc(r.professor || '—')}</b></span></div>
+      ${r.gestao_tipo ? `<div class="linha-dados"><span><b>Gestor(a):</b> <b>${esc(gestaoAssinante(r.gestao_tipo).nome)}</b> — ${esc(gestaoAssinante(r.gestao_tipo).cargo)}</span></div>` : ''}
 
       <div class="caixa">
         <div class="caixa-titulo">QUALIFICAÇÃO DA OCORRÊNCIA</div>
@@ -10999,6 +11007,7 @@ function montarFichaOcorrenciaConjunta(registros, alunosPorId){
         <span>( ${base.espaco==='outro'?'X':'&nbsp;'} ) Outro: ${base.espaco==='outro' ? esc(base.espaco_outro||'') : '_______________'}</span>
       </div>
       <div class="linha-dados"><span><b>Professor:</b> <b>${esc(base.professor || '—')}</b></span></div>
+      ${base.gestao_tipo ? `<div class="linha-dados"><span><b>Gestor(a):</b> <b>${esc(gestaoAssinante(base.gestao_tipo).nome)}</b> — ${esc(gestaoAssinante(base.gestao_tipo).cargo)}</span></div>` : ''}
 
       <div class="caixa">
         <div class="caixa-titulo">QUALIFICAÇÃO DA OCORRÊNCIA</div>
