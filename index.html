@@ -8360,6 +8360,18 @@ const MATERIAS_HISTORICO = [
   ['nota_extra_2', 'Componente Extra II'],
 ];
 
+// Lista o que falta para um ano do histórico sair com as notas no documento impresso (vazio = completo).
+function historicoCamposFaltando(r){
+  if(!r || r.nao_preenchido || r.progressao === 'cursando') return [];
+  const base = [['serie','Série'],['carga_horaria_anual','Carga horária anual'],['frequencia_anual','Frequência anual'],['unidade_ensino','Unidade de ensino'],['cidade','Cidade'],['uf','UF'],['progressao','Progressão']];
+  const faltando = base.filter(([c]) => !String(r[c] || '').trim()).map(([,n]) => n);
+  MATERIAS_HISTORICO.forEach(([campo, nome]) => {
+    if(campo === 'nota_extra_1' || campo === 'nota_extra_2') return;
+    if(!String(r[campo] || '').trim()) faltando.push(nome);
+  });
+  return faltando;
+}
+
 function renderizarHistoricoEscolar(el){
   el.innerHTML = `
     <div style="display:flex;gap:8px;margin-bottom:12px;">
@@ -9260,7 +9272,7 @@ async function renderizarBancoHistorico(conteudo, elPai, contexto){
       <td>${r.ano_civil}</td>
       <td>${esc(r.serie || '—')}</td>
       <td>${esc(r.unidade_ensino || '—')}</td>
-      <td>${r.nao_preenchido ? '<span class="pill cinza">NÃO PREENCHIDO</span>' : (r.progressao ? r.progressao.toUpperCase() : '—')}</td>
+      <td>${r.nao_preenchido ? '<span class="pill cinza">NÃO PREENCHIDO</span>' : (r.progressao ? r.progressao.toUpperCase() : '—')}${(() => { const f = historicoCamposFaltando(r); return f.length ? `<div style="margin-top:4px;font-size:11.5px;color:var(--erro);font-weight:600;">⚠ Incompleto — sai tracejado no histórico. Falta: ${esc(f.join(', '))}</div>` : ''; })()}</td>
       ${botoesAno(r)}
     </tr>`;
   let linhas = '';
@@ -9287,8 +9299,13 @@ async function renderizarBancoHistorico(conteudo, elPai, contexto){
   }
   linhas += registros.filter(r => { const n = numeroDaSerieHE(r.serie); return !n || n < 1 || n > 9; }).map(linhaRegistro).join('');
 
+  const incompletos = registros.filter(r => historicoCamposFaltando(r).length);
+  const avisoIncompletos = incompletos.length
+    ? `<div style="border:1px solid var(--erro);background:#fdf1ef;border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:13px;color:var(--erro);"><strong>Atenção:</strong> ${incompletos.length === 1 ? 'este ano está incompleto e sairá' : 'estes anos estão incompletos e sairão'} com a faixa diagonal (como não cursado) no Histórico Escolar:<ul style="margin:6px 0 0 18px;padding:0;">${incompletos.map(r => `<li><b>${esc(r.serie || '—')}</b> (${r.ano_civil}) — falta: ${esc(historicoCamposFaltando(r).join(', '))}</li>`).join('')}</ul><div style="margin-top:6px;color:var(--texto-suave);">Preencha com a nota, ou com "-" se o componente não se aplica.</div></div>`
+    : '';
   conteudo.innerHTML = `
     ${avisoSerie}
+    ${avisoIncompletos}
     <table><thead><tr><th>Ano</th><th>Série</th><th>Unidade de Ensino</th><th>Progressão</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
       <button class="botao secundario pequeno" id="btn-novo-ano" style="width:auto;">+ Novo ano letivo</button>
@@ -9643,12 +9660,7 @@ async function gerarHistoricoEscolarDocumento(aluno, anos){
 
   // Ano só é impresso com dados se estiver completo (todos os campos obrigatórios) ou em andamento;
   // caso contrário recebe a faixa diagonal, como um ano sem registro.
-  const anoCompleto = (r) => {
-    if(r.progressao === 'cursando') return true;
-    const base = ['serie','carga_horaria_anual','frequencia_anual','unidade_ensino','cidade','uf','progressao'];
-    if(base.some(c => !String(r[c] || '').trim())) return false;
-    return MATERIAS_HISTORICO.every(([campo]) => CAMPOS_DISCIPLINA_LIVRE[campo] || String(r[campo] || '').trim());
-  };
+  const anoCompleto = (r) => historicoCamposFaltando(r).length === 0;
   const registrosPorSerie = {};
   anosPreenchidos.filter(anoCompleto).forEach(r => {
     const m = (r.serie || '').match(/(\d+)/);
@@ -10634,12 +10646,6 @@ function abrirModalNovaOcorrencia(aluno, conteudo, elPai, registroExistente){
         <div class="campo" id="campo-oc-espaco-outro" style="display:${editando && registroExistente.espaco==='outro'?'':'none'};"><label>Qual espaço?</label><input type="text" id="oc-espaco-outro" value="${editando ? esc(registroExistente.espaco_outro||'') : ''}" /></div>
       </div>
       <div class="campo"><label>Professor(a)</label><input type="text" id="oc-professor" list="lista-professores-oc" autocomplete="off" placeholder="Clique para escolher o professor(a) cadastrado ou digite o nome" value="${editando ? esc(registroExistente.professor||'') : ''}" /></div>
-      <div class="campo"><label>Gestor(a)</label>
-        <select id="oc-gestao">
-          <option value="gestora" ${(editando && registroExistente.gestao_tipo ? registroExistente.gestao_tipo : (ESTADO.docAssinatura||'gestora'))==='gestora'?'selected':''}>${esc(GESTAO_ASSINATURA.gestora.nome)} — Gestora Escolar</option>
-          <option value="vice" ${(editando && registroExistente.gestao_tipo ? registroExistente.gestao_tipo : (ESTADO.docAssinatura||'gestora'))==='vice'?'selected':''}>${esc(GESTAO_ASSINATURA.vice.nome)} — Vice-Gestor Escolar</option>
-        </select>
-      </div>
       <datalist id="lista-professores-oc">${ESTADO.funcionarios.filter(f => f.ativo !== false && (f.funcao||'').toLowerCase().includes('professor')).slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(f => `<option value="${esc(f.nome)}"></option>`).join('')}</datalist>
       <div class="campo">
         <label>Qualificação da ocorrência</label>
@@ -10756,7 +10762,6 @@ function abrirModalNovaOcorrencia(aluno, conteudo, elPai, registroExistente){
       espaco: document.getElementById('oc-espaco').value,
       espaco_outro: document.getElementById('oc-espaco').value === 'outro' ? document.getElementById('oc-espaco-outro').value.trim() : null,
       professor: document.getElementById('oc-professor').value.trim() || null,
-      gestao_tipo: document.getElementById('oc-gestao').value || null,
       qualificacoes,
       outras_texto: outrasCheck ? outrasTexto : null,
       observacoes: document.getElementById('oc-observacoes').value.trim() || null,
@@ -10901,7 +10906,6 @@ function montarBlocoFichaOcorrencia(r, aluno, comQuebra){
         <span>( ${r.espaco==='outro'?'X':'&nbsp;'} ) Outro: ${r.espaco==='outro' ? esc(r.espaco_outro||'') : '_______________'}</span>
       </div>
       <div class="linha-dados"><span><b>Professor:</b> <b>${esc(r.professor || '—')}</b></span></div>
-      ${r.gestao_tipo ? `<div class="linha-dados"><span><b>Gestor(a):</b> <b>${esc(gestaoAssinante(r.gestao_tipo).nome)}</b> — ${esc(gestaoAssinante(r.gestao_tipo).cargo)}</span></div>` : ''}
 
       <div class="caixa">
         <div class="caixa-titulo">QUALIFICAÇÃO DA OCORRÊNCIA</div>
@@ -11007,7 +11011,6 @@ function montarFichaOcorrenciaConjunta(registros, alunosPorId){
         <span>( ${base.espaco==='outro'?'X':'&nbsp;'} ) Outro: ${base.espaco==='outro' ? esc(base.espaco_outro||'') : '_______________'}</span>
       </div>
       <div class="linha-dados"><span><b>Professor:</b> <b>${esc(base.professor || '—')}</b></span></div>
-      ${base.gestao_tipo ? `<div class="linha-dados"><span><b>Gestor(a):</b> <b>${esc(gestaoAssinante(base.gestao_tipo).nome)}</b> — ${esc(gestaoAssinante(base.gestao_tipo).cargo)}</span></div>` : ''}
 
       <div class="caixa">
         <div class="caixa-titulo">QUALIFICAÇÃO DA OCORRÊNCIA</div>
