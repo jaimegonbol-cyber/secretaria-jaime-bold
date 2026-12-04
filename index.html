@@ -16788,7 +16788,13 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       <td>${mediaAnual !== null ? fmt(mediaAnual) : ''}</td><td>${rec}</td><td><b>${mediaFinal}</b></td>${colsFaltas}<td class="sit">${situacao}</td>
     </tr>`;
   }).join('');
-  return `<div class="bol">
+  // larguras fixas (mm): colunas numéricas enxutas; a última (SITUAÇÃO) ocupa o que sobra
+  const larguras = incluirFaltas && comBimestre ? [36, 9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5, 12, 9, 12, 11, 12]
+    : incluirFaltas ? [44, 14,14,14,14, 15, 12, 15, 14, 14]
+    : [48, 15,15,15,15, 17, 14, 17];
+  const colgroup = `<colgroup>${larguras.map(w => `<col style="width:${w}mm;" />`).join('')}<col /></colgroup>`;
+  const alturaLinha = Math.min(5.8, Math.max(4.2, (incluirFaltas && comBimestre ? 49 : 53) / Math.max(1, componentes.length))).toFixed(2);
+  return `<div class="bol" style="--rh:${alturaLinha}mm;">
     <table class="cab"><tr>
       <td style="width:46px;"><img src="${LOGO_PREFEITURA_URL}" /></td>
       <td class="titulo">ESCOLA MUNICIPAL JAIME GONÇALVES BOLD</td>
@@ -16799,10 +16805,11 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       <tr><td>TURMA: <b>${esc(turma.nome)}</b></td><td>TURNO: <b>${esc((turma.turno || '').toUpperCase())}</b></td><td>ANO: <b>${ano}</b></td></tr>
     </table>
     <table class="notas">
+      ${colgroup}
       <thead>${incluirFaltas && comBimestre ? `
-        <tr><th rowspan="2" style="width:16%;text-align:left;padding-left:4px;">DISCIPLINAS</th>${[1,2,3,4].map(b => `<th colspan="2">${b}º BIM</th>`).join('')}<th rowspan="2">MÉDIA ANUAL</th><th rowspan="2">REC</th><th rowspan="2">MÉDIA FINAL</th><th rowspan="2">TOTAL FALTAS</th><th rowspan="2">FREQ. % ANUAL</th><th rowspan="2" style="width:10%;">SITUAÇÃO</th></tr>
+        <tr><th rowspan="2" style="text-align:left;padding-left:4px;">DISCIPLINAS</th>${[1,2,3,4].map(b => `<th colspan="2">${b}º BIM</th>`).join('')}<th rowspan="2">MÉDIA ANUAL</th><th rowspan="2">REC</th><th rowspan="2">MÉDIA FINAL</th><th rowspan="2">TOTAL FALTAS</th><th rowspan="2">FREQ. % ANUAL</th><th rowspan="2">SITUAÇÃO</th></tr>
         <tr>${[1,2,3,4].map(() => '<th class="sub">NOTA</th><th class="sub">FALTAS</th>').join('')}</tr>`
-      : `<tr><th style="width:23%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? '<th>FALTAS</th><th>FREQ. %</th>' : ''}<th style="width:14%;">SITUAÇÃO</th></tr>`}
+      : `<tr><th style="text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? '<th>FALTAS</th><th>FREQ. %</th>' : ''}<th>SITUAÇÃO</th></tr>`}
       </thead>
       <tbody>${linhas}</tbody>
     </table>
@@ -16851,16 +16858,16 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
       table{ width:100%; border-collapse:collapse; }
       .cab img{ width:38px; height:38px; display:block; }
       .cab .titulo{ text-align:center; font-size:16px; font-weight:800; color:#1D4E9B; letter-spacing:.02em; }
-      .dados td{ border:1px solid #333; font-size:10px; padding:2px 5px; }
+      .dados td{ border:1px solid #333; font-size:11px; padding:2px 5px; }
       .dados .nome{ border-top:1px solid #333; }
-      .notas{ margin-top:2px; }
-      .notas th.sub{ background:#2b4f86; font-size:7px; }
+      .notas{ margin-top:2px; table-layout:fixed; }
+      .notas th.sub{ background:#2b4f86; font-size:7.5px; }
       .notas td.fb{ background:#EEF3FA; }
       .notas tbody tr:nth-child(even) td.fb{ background:#DCE6F3; }
-      .notas th{ background:#15325C; color:#fff; font-size:8px; padding:3px 2px; border:1px solid #333; text-align:center; }
-      .notas td{ border:1px solid #333; font-size:9px; text-align:center; padding:1px 2px; height:4.5mm; }
-      .notas td.disc{ text-align:left; padding-left:4px; font-weight:bold; font-size:8.5px; white-space:nowrap; }
-      .notas td.sit{ font-size:8px; font-weight:bold; }
+      .notas th{ background:#15325C; color:#fff; font-size:8.5px; padding:3px 1px; border:1px solid #333; text-align:center; }
+      .notas td{ border:1px solid #333; font-size:11px; text-align:center; padding:0 1px; height:var(--rh, 4.8mm); }
+      .notas td.disc{ text-align:left; padding-left:4px; font-weight:bold; font-size:9.5px; white-space:nowrap; overflow:hidden; }
+      .notas td.sit{ font-size:9px; font-weight:bold; white-space:nowrap; }
       .notas tbody tr:nth-child(even) td{ background:#E4E4E4; }
       .faltas{ margin-top:3px; border:1px solid #333; padding:2px 6px; font-size:10px; text-align:center; }
     </style></head><body>${paginas.join('')}
