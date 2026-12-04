@@ -16572,7 +16572,7 @@ function imprimirAvaliacaoFluencia(turmaId, ano, alunosTurma, porAluno){
 // ---------------------------------------------------------------
 // RELATÓRIO: BOLETINS (3 por página) — notas da Ficha Individual + faltas opcionais
 // ---------------------------------------------------------------
-function renderizarRelBoletins(el){
+async function renderizarRelBoletins(el){
   const ano = ESTADO.boletimAno || new Date().getFullYear();
   const anosDisponiveis = [...new Set(ESTADO.turmas.map(t => Number(t.ano_letivo)).filter(Boolean).concat([new Date().getFullYear()]))].sort((a,b) => b - a);
   const turmasDoAno = ESTADO.turmas.filter(t => Number(t.ano_letivo) === Number(ano)).slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -16580,10 +16580,16 @@ function renderizarRelBoletins(el){
   const opcoesTurmas = turmasDoAno.map(t => `<option value="${t.id}" ${ESTADO.boletimTurmaId===t.id?'selected':''}>${esc(t.nome)} · ${esc(t.turno)}</option>`).join('');
   const opcoesAno = anosDisponiveis.map(a => `<option value="${a}" ${Number(ano)===a?'selected':''}>${a}</option>`).join('');
   const incluirFaltas = !!ESTADO.boletimFaltas;
+  const periodosAno = await carregarBimestresPeriodo(ano);
+  const faltantes = [1,2,3,4].filter(b => !(periodosAno[b]?.data_inicio && periodosAno[b]?.data_fim));
+  const avisoPeriodos = faltantes.length
+    ? `<div style="margin:0 0 12px;padding:9px 12px;border:1px solid var(--erro);background:#fdf1ef;border-radius:8px;font-size:13px;color:var(--erro);"><b>As faltas por bimestre só aparecem quando o início e o término dos 4 bimestres estão cadastrados.</b> Faltam as datas do${faltantes.length > 1 ? 's' : ''} ${faltantes.map(b => b + 'º').join(', ')} bimestre${faltantes.length > 1 ? 's' : ''} de ${ano}. Cadastre em <b>Cadastro › Bimestres</b>. Enquanto isso, o boletim sai só com o total de faltas e o percentual.</div>`
+    : '';
   el.innerHTML = `
     <div class="painel">
       <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Boletins dos Estudantes</b></div>
       <div style="padding:14px 16px;">
+        ${avisoPeriodos}
         <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 12px;">Imprime o boletim de cada estudante com as notas dos 4 bimestres, média anual, recuperação, média final e situação lançadas na <b>Ficha Individual das Notas</b>. São <b>3 boletins por página</b>, em ordem alfabética.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
           <div class="campo" style="margin:0;max-width:110px;"><label>Ano letivo</label><select id="bol-ano">${opcoesAno}</select></div>
