@@ -16751,6 +16751,7 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       else if(!rec) mediaFinal = fmt(mediaAnual);
     }
     let colsFaltas = '';
+    let faltasPorBim = ['', '', '', ''];
     if(incluirFaltas){
       // prioridade: faltas lançadas na disciplina (Ficha) > faltas por disciplina pela grade semanal > resumo da Ficha > faltas do dia a dia
       const fDisc = txt(v.faltas);
@@ -16768,13 +16769,16 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       } else if(faltasInfo){
         q = String(faltasInfo.faltas); p = faltasInfo.percentual + '%'; pb = faltasInfo.porBim || null;
       }
-      const celBim = comBimestre ? [1,2,3,4].map(b => `<td>${pb && pb[b] !== undefined && pb[b] !== null ? pb[b] : ''}</td>`).join('') : '';
-      colsFaltas = `${celBim}<td>${esc(q)}</td><td>${esc(p)}</td>`;
+      if(comBimestre){
+        // faltas de cada bimestre ficam ao lado da nota do próprio bimestre; só o total e o % anual vão ao final
+        faltasPorBim = [1,2,3,4].map(b => hojeISO() < comBimestre[b].data_inicio ? '-' : ((pb && pb[b] !== undefined && pb[b] !== null) ? String(pb[b]) : ''));
+      }
+      colsFaltas = `<td>${esc(q)}</td><td>${esc(p)}</td>`;
     }
     const situacao = rotuloResultado[txt(v.resultado)] || (txt(v.notaFinal) && notaFinalNum === null ? esc(txt(v.notaFinal).toUpperCase()) : '');
     return `<tr>
       <td class="disc">${esc(nome.toUpperCase())}</td>
-      <td>${exibir(v.b1)}</td><td>${exibir(v.b2)}</td><td>${exibir(v.b3)}</td><td>${exibir(v.b4)}</td>
+      ${[v.b1, v.b2, v.b3, v.b4].map((nb, i) => `<td>${comBimestre && hojeISO() < comBimestre[i + 1].data_inicio ? '-' : exibir(nb)}</td>${incluirFaltas && comBimestre ? `<td class="fb">${faltasPorBim[i]}</td>` : ''}`).join('')}
       <td>${mediaAnual !== null ? fmt(mediaAnual) : ''}</td><td>${rec}</td><td><b>${mediaFinal}</b></td>${colsFaltas}<td class="sit">${situacao}</td>
     </tr>`;
   }).join('');
@@ -16789,7 +16793,11 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       <tr><td>TURMA: <b>${esc(turma.nome)}</b></td><td>TURNO: <b>${esc((turma.turno || '').toUpperCase())}</b></td><td>ANO: <b>${ano}</b></td></tr>
     </table>
     <table class="notas">
-      <thead><tr><th style="width:${incluirFaltas && comBimestre ? 17 : 23}%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? `${comBimestre ? '<th>FALTAS 1º B</th><th>FALTAS 2º B</th><th>FALTAS 3º B</th><th>FALTAS 4º B</th><th>TOTAL FALTAS</th>' : '<th>FALTAS</th>'}<th>FREQ. %</th>` : ''}<th style="width:${incluirFaltas && comBimestre ? 10 : 14}%;">SITUAÇÃO</th></tr></thead>
+      <thead>${incluirFaltas && comBimestre ? `
+        <tr><th rowspan="2" style="width:16%;text-align:left;padding-left:4px;">DISCIPLINAS</th>${[1,2,3,4].map(b => `<th colspan="2">${b}º BIM</th>`).join('')}<th rowspan="2">MÉDIA ANUAL</th><th rowspan="2">REC</th><th rowspan="2">MÉDIA FINAL</th><th rowspan="2">TOTAL FALTAS</th><th rowspan="2">FREQ. % ANUAL</th><th rowspan="2" style="width:10%;">SITUAÇÃO</th></tr>
+        <tr>${[1,2,3,4].map(() => '<th class="sub">NOTA</th><th class="sub">FALTAS</th>').join('')}</tr>`
+      : `<tr><th style="width:23%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? '<th>FALTAS</th><th>FREQ. %</th>' : ''}<th style="width:14%;">SITUAÇÃO</th></tr>`}
+      </thead>
       <tbody>${linhas}</tbody>
     </table>
   </div>`;
@@ -16821,7 +16829,7 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
     const ordenados = [];
     turmas.forEach(t => alunos.filter(a => a.turma_id === t.id).sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR')).forEach(a => ordenados.push({ a, t })));
     const semFicha = ordenados.filter(({ a }) => !fichas[a.id]).length;
-    const boletins = ordenados.map(({ a, t }) => htmlBoletimEstudante(a, t, ano, fichas[a.id], faltas[a.id], incluirFaltas, comBimestre));
+    const boletins = ordenados.map(({ a, t }) => htmlBoletimEstudante(a, t, ano, fichas[a.id], faltas[a.id], incluirFaltas, comBimestre ? periodos : null));
     const paginas = [];
     for(let i = 0; i < boletins.length; i += 3) paginas.push(`<div class="pagina">${boletins.slice(i, i + 3).join('')}</div>`);
     janela.document.open();
@@ -16840,6 +16848,9 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
       .dados td{ border:1px solid #333; font-size:10px; padding:2px 5px; }
       .dados .nome{ border-top:1px solid #333; }
       .notas{ margin-top:2px; }
+      .notas th.sub{ background:#2b4f86; font-size:7px; }
+      .notas td.fb{ background:#EEF3FA; }
+      .notas tbody tr:nth-child(even) td.fb{ background:#DCE6F3; }
       .notas th{ background:#15325C; color:#fff; font-size:8px; padding:3px 2px; border:1px solid #333; text-align:center; }
       .notas td{ border:1px solid #333; font-size:9px; text-align:center; padding:1px 2px; height:4.5mm; }
       .notas td.disc{ text-align:left; padding-left:4px; font-weight:bold; font-size:8.5px; white-space:nowrap; }
