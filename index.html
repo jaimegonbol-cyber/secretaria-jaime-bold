@@ -8599,6 +8599,7 @@ function renderizarFormularioFicha(conteudo, elPai, aluno, registro){
       <td style="text-align:left;padding-left:8px;">${esc(nome)}</td>
       <td>${campo('b1',40)}</td><td>${campo('b2',40)}</td><td>${campo('b3',40)}</td><td>${campo('b4',40)}</td>
       <td>${campo('recFinal',40)}</td><td>${campo('notaFinal',40)}</td>
+      <td>${campo('faltas',40)}</td>
       <td><select id="fn-notas-${chave}-resultado" style="padding:4px;">
         <option value="" ${!v.resultado?'selected':''}>—</option>
         <option value="aprovado" ${v.resultado==='aprovado'?'selected':''}>Aprovado</option>
@@ -8638,7 +8639,7 @@ function renderizarFormularioFicha(conteudo, elPai, aluno, registro){
     <div class="secao-titulo">Notas por bimestre</div>
     <div style="overflow-x:auto;">
     <table class="tabela-compacta"><thead><tr>
-      <th>Componente</th><th>I Bim.</th><th>II Bim.</th><th>III Bim.</th><th>IV Bim.</th><th>Rec. Final</th><th>Nota Final</th><th>Resultado</th>
+      <th>Componente</th><th>I Bim.</th><th>II Bim.</th><th>III Bim.</th><th>IV Bim.</th><th>Rec. Final</th><th>Nota Final</th><th title="Opcional — usada no boletim; se ficar em branco, o boletim usa as faltas do dia a dia">Faltas</th><th>Resultado</th>
     </tr></thead><tbody>${linhasNotas}</tbody></table>
     </div>
 
@@ -8705,6 +8706,7 @@ function renderizarFormularioFicha(conteudo, elPai, aluno, registro){
         b4: document.getElementById(`fn-notas-${chave}-b4`).value.trim(),
         recFinal: document.getElementById(`fn-notas-${chave}-recFinal`).value.trim(),
         notaFinal: document.getElementById(`fn-notas-${chave}-notaFinal`).value.trim(),
+        faltas: document.getElementById(`fn-notas-${chave}-faltas`).value.trim(),
         resultado: document.getElementById(`fn-notas-${chave}-resultado`).value,
       };
       parciaisColetadas[chave] = {
@@ -16437,9 +16439,9 @@ function renderizarRelBoletins(el){
         </div>
         <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;margin:14px 0 4px;">
           <input type="checkbox" id="bol-faltas" ${incluirFaltas?'checked':''} style="width:auto;" />
-          Imprimir a quantidade de faltas e o percentual de frequência
+          Imprimir colunas de faltas e percentual de frequência por disciplina
         </label>
-        <p style="font-size:12px;color:var(--texto-suave);margin:0 0 12px 26px;">Opcional. Usa o que estiver preenchido na Ficha Individual; se não houver, calcula pelas chamadas registradas no sistema (fevereiro até o último mês concluído).</p>
+        <p style="font-size:12px;color:var(--texto-suave);margin:0 0 12px 26px;">Opcional. A falta do dia é contada <b>só nas disciplinas que têm aula naquele dia da semana</b>, conforme a grade semanal da turma (turmas sem grade cadastrada usam a falta do dia em todas as disciplinas). Fevereiro a junho só têm o total de faltas do mês, sem a data; nesses meses a divisão por disciplina é uma estimativa proporcional. Se a Ficha Individual tiver a coluna "Faltas" da disciplina preenchida, esse valor tem prioridade.</p>
         <button class="botao terracota pequeno" id="btn-rel-boletim" style="width:auto;">🖨️ Gerar boletins</button>
         <div id="msg-rel-boletim" style="margin-top:10px;font-size:13px;"></div>
       </div>
@@ -16455,6 +16457,9 @@ function renderizarRelBoletins(el){
 }
 
 // Faltas e % de frequência do ano por estudante (mesma regra do relatório "Frequência (%)": fev → último mês concluído).
+// Para turmas com grade semanal cadastrada (horario_turma) também devolve, por disciplina, as faltas do dia contadas só nas
+// disciplinas que tinham aula naquele dia da semana (porDisc). Meses sem o dia de cada falta (histórico fechado, só total do mês)
+// entram por estimativa proporcional aos dias da semana em que a disciplina tem aula.
 async function calcularFaltasAnuaisBoletim(alunos, ano){
   const hoje = new Date();
   const mesCorte = hoje.getFullYear() === ano ? hoje.getMonth() + 1 : (hoje.getFullYear() > ano ? 13 : 1); // meses < mesCorte entram
@@ -16465,7 +16470,7 @@ async function calcularFaltasAnuaisBoletim(alunos, ano){
   const mapaDias = {}; (diasLetivosAno||[]).forEach(d => { mapaDias[d.mes] = d.quantidade_dias; });
   const mapaChamadas = await carregarChamadasMes(ano);
   const ids = alunos.map(a => a.id);
-  const mapaHist = {}, mapaFalta = {}, mapaOutros = {};
+  const mapaHist = {}, mapaFalta = {}, mapaOutros = {}, datasFalta = {}, datasOutros = {};
   for(let i = 0; i < ids.length; i += 80){
     const lote = ids.slice(i, i + 80);
     const { data: hist } = await supabase.from('frequencia_mensal_historico').select('aluno_id, mes, faltas').eq('ano_letivo', ano).in('aluno_id', lote);
@@ -16473,25 +16478,74 @@ async function calcularFaltasAnuaisBoletim(alunos, ano){
     const regs = await buscarTodasLinhasPaginado(() => supabase.from('frequencia').select('aluno_id, data, status')
       .in('aluno_id', lote).gte('data', `${ano}-02-01`).lte('data', `${ano}-12-31`).in('status', ['falta','falta_justificada','outros']).order('data').order('aluno_id'));
     regs.forEach(r => {
-      const k = `${r.aluno_id}-${parseInt(r.data.slice(5,7), 10)}`;
-      if(r.status === 'outros') mapaOutros[k] = (mapaOutros[k] || 0) + 1; else mapaFalta[k] = (mapaFalta[k] || 0) + 1;
+      const mes = parseInt(r.data.slice(5,7), 10);
+      const k = `${r.aluno_id}-${mes}`;
+      if(r.status === 'outros'){ mapaOutros[k] = (mapaOutros[k] || 0) + 1; (datasOutros[r.aluno_id] = datasOutros[r.aluno_id] || []).push(r.data); }
+      else { mapaFalta[k] = (mapaFalta[k] || 0) + 1; (datasFalta[r.aluno_id] = datasFalta[r.aluno_id] || []).push(r.data); }
     });
   }
+
+  // grade semanal por turma: grade[turma][diaSemana(1..5)] = Set(componentes); diasDisc[turma][componente] = nº de dias da semana com aula
+  const turmaIds = [...new Set(alunos.map(a => a.turma_id).filter(Boolean))];
+  const grade = {}, diasDisc = {};
+  const { data: linhasHorario } = turmaIds.length ? await supabase.from('horario_turma').select('turma_id, dia_semana, componente').in('turma_id', turmaIds) : { data: [] };
+  (linhasHorario||[]).forEach(h => {
+    ((grade[h.turma_id] = grade[h.turma_id] || {})[h.dia_semana] = (grade[h.turma_id][h.dia_semana] || new Set())).add(h.componente);
+    (diasDisc[h.turma_id] = diasDisc[h.turma_id] || {})[h.componente] = (diasDisc[h.turma_id][h.componente] || 0) + 1;
+  });
+  // dias em que cada turma teve chamada (por mês e dia da semana)
+  const datasTurma = {};
+  if(Object.keys(grade).length){
+    try{
+      const linhasDatas = await buscarTodasLinhasPaginado(() => supabase.rpc('datas_chamada_turmas', { p_ano: ano }).order('data'));
+      linhasDatas.forEach(d => { if(grade[d.turma_id]) (datasTurma[d.turma_id] = datasTurma[d.turma_id] || []).push(d.data); });
+    } catch(e){ console.warn('datas_chamada_turmas:', e.message); }
+  }
+  const diaSemanaDe = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getDay(); }; // 1..5 = seg..sex
+
   alunos.forEach(a => {
     let dias = 0, faltas = 0, temDado = false;
+    const mesesVivos = [], mesesHist = [];
     meses.forEach(m => {
       const fimMes = `${ano}-${String(m).padStart(2,'0')}-${String(new Date(ano, m, 0).getDate()).padStart(2,'0')}`;
       if(!alunoTemFrequenciaNaData(a, fimMes)) return;
       const k = `${a.id}-${m}`;
       if(k in mapaHist){
         if(!mapaDias[m]) return;
-        dias += mapaDias[m]; faltas += mapaHist[k]; temDado = true; return;
+        dias += mapaDias[m]; faltas += mapaHist[k]; temDado = true; mesesHist.push(m); return;
       }
       const base = (mapaChamadas[`${a.turma_id}-${m}`] || 0) > 0 ? mapaChamadas[`${a.turma_id}-${m}`] : mapaDias[m];
       if(!base) return;
-      dias += Math.max(0, base - (mapaOutros[k] || 0)); faltas += (mapaFalta[k] || 0); temDado = true;
+      dias += Math.max(0, base - (mapaOutros[k] || 0)); faltas += (mapaFalta[k] || 0); temDado = true; mesesVivos.push(m);
     });
-    if(temDado && dias) resultado[a.id] = { faltas, percentual: Math.max(0, Math.round(((dias - faltas) / dias) * 100)) };
+    if(!(temDado && dias)) return;
+    resultado[a.id] = { faltas, dias, percentual: Math.max(0, Math.round(((dias - faltas) / dias) * 100)) };
+
+    const gradeTurma = grade[a.turma_id];
+    if(!gradeTurma) return;
+    const porDisc = {};
+    const mesDe = (iso) => parseInt(iso.slice(5,7), 10);
+    Object.keys(diasDisc[a.turma_id]).forEach(comp => {
+      const nd = diasDisc[a.turma_id][comp];
+      let f = 0, base = 0;
+      // meses com a data de cada falta: conta só quando a disciplina tem aula naquele dia da semana
+      (datasFalta[a.id] || []).forEach(dt => { if(mesesVivos.includes(mesDe(dt)) && gradeTurma[diaSemanaDe(dt)]?.has(comp)) f++; });
+      const outrosDt = (datasOutros[a.id] || []).filter(dt => mesesVivos.includes(mesDe(dt)));
+      mesesVivos.forEach(m => {
+        const datasMes = (datasTurma[a.turma_id] || []).filter(dt => mesDe(dt) === m);
+        if(datasMes.length){
+          base += datasMes.filter(dt => gradeTurma[diaSemanaDe(dt)]?.has(comp)).length;
+          base -= outrosDt.filter(dt => mesDe(dt) === m && gradeTurma[diaSemanaDe(dt)]?.has(comp)).length;
+        } else {
+          base += Math.max(0, ((mapaChamadas[`${a.turma_id}-${m}`] || 0) > 0 ? mapaChamadas[`${a.turma_id}-${m}`] : (mapaDias[m] || 0)) - (mapaOutros[`${a.id}-${m}`] || 0)) * nd / 5;
+        }
+      });
+      // meses de histórico fechado (sem a data das faltas): estimativa proporcional
+      mesesHist.forEach(m => { f += mapaHist[`${a.id}-${m}`] * nd / 5; base += (mapaDias[m] || 0) * nd / 5; });
+      f = Math.round(f); base = Math.round(base);
+      porDisc[comp] = { faltas: f, base, percentual: base ? Math.max(0, Math.round(((base - f) / base) * 100)) : null };
+    });
+    resultado[a.id].porDisc = porDisc;
   });
   return resultado;
 }
@@ -16516,21 +16570,33 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       if(notaFinalNum !== null) mediaFinal = fmt(notaFinalNum);
       else if(!rec) mediaFinal = fmt(mediaAnual);
     }
+    let colsFaltas = '';
+    if(incluirFaltas){
+      // prioridade: faltas lançadas na disciplina (Ficha) > faltas por disciplina pela grade semanal > resumo da Ficha > faltas do dia a dia
+      const fDisc = txt(v.faltas);
+      let q = '', p = '';
+      if(/^\d+$/.test(fDisc)){
+        q = fDisc;
+        if(faltasInfo && faltasInfo.dias) p = Math.max(0, Math.round(((faltasInfo.dias - parseInt(fDisc, 10)) / faltasInfo.dias) * 100)) + '%';
+      } else if(faltasInfo && faltasInfo.porDisc){
+        // turma com grade semanal: só conta a falta do dia nas disciplinas que tinham aula naquele dia
+        const d = faltasInfo.porDisc[chave];
+        if(d){ q = String(d.faltas); p = d.percentual !== null ? d.percentual + '%' : ''; }
+      } else if(txt(ficha?.quantidade_faltas) || txt(ficha?.percentual_frequencia)){
+        q = txt(ficha?.quantidade_faltas); p = txt(ficha?.percentual_frequencia);
+        if(p && !p.includes('%')) p += '%';
+      } else if(faltasInfo){
+        q = String(faltasInfo.faltas); p = faltasInfo.percentual + '%';
+      }
+      colsFaltas = `<td>${esc(q)}</td><td>${esc(p)}</td>`;
+    }
     const situacao = rotuloResultado[txt(v.resultado)] || (txt(v.notaFinal) && notaFinalNum === null ? esc(txt(v.notaFinal).toUpperCase()) : '');
     return `<tr>
       <td class="disc">${esc(nome.toUpperCase())}</td>
       <td>${exibir(v.b1)}</td><td>${exibir(v.b2)}</td><td>${exibir(v.b3)}</td><td>${exibir(v.b4)}</td>
-      <td>${mediaAnual !== null ? fmt(mediaAnual) : ''}</td><td>${rec}</td><td><b>${mediaFinal}</b></td><td class="sit">${situacao}</td>
+      <td>${mediaAnual !== null ? fmt(mediaAnual) : ''}</td><td>${rec}</td><td><b>${mediaFinal}</b></td>${colsFaltas}<td class="sit">${situacao}</td>
     </tr>`;
   }).join('');
-  let faltasHtml = '';
-  if(incluirFaltas){
-    const fManual = txt(ficha?.quantidade_faltas), pManual = txt(ficha?.percentual_frequencia);
-    const q = fManual || (faltasInfo ? String(faltasInfo.faltas) : '');
-    let p = pManual || (faltasInfo ? faltasInfo.percentual + '%' : '');
-    if(p && !p.includes('%')) p += '%';
-    faltasHtml = `<div class="faltas">QUANTIDADE DE FALTAS: <b>${q ? esc(q) : '—'}</b> &nbsp;&nbsp;|&nbsp;&nbsp; FREQUÊNCIA: <b>${p ? esc(p) : '—'}</b></div>`;
-  }
   return `<div class="bol">
     <table class="cab"><tr>
       <td style="width:46px;"><img src="${LOGO_PREFEITURA_URL}" /></td>
@@ -16542,10 +16608,9 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       <tr><td>TURMA: <b>${esc(turma.nome)}</b></td><td>TURNO: <b>${esc((turma.turno || '').toUpperCase())}</b></td><td>ANO: <b>${ano}</b></td></tr>
     </table>
     <table class="notas">
-      <thead><tr><th style="width:23%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th><th style="width:15%;">SITUAÇÃO</th></tr></thead>
+      <thead><tr><th style="width:23%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? '<th>FALTAS</th><th>FREQ. %</th>' : ''}<th style="width:14%;">SITUAÇÃO</th></tr></thead>
       <tbody>${linhas}</tbody>
     </table>
-    ${faltasHtml}
   </div>`;
 }
 
