@@ -1361,15 +1361,149 @@ async function carregarBaixaFrequenciaPainel(){
 // ---------------------------------------------------------------
 // CADASTRO (Estudantes / Professores / Disciplinas)
 // ---------------------------------------------------------------
+// ---------------------------------------------------------------
+// BIMESTRES: períodos (início/término) e liberação da digitação de notas pelo professor
+// O bloqueio vale no banco (RLS de diario_notas/diario_avaliacoes via bimestre_aberto_para_notas); a tela só reflete o estado.
+// ---------------------------------------------------------------
+async function carregarBimestresPeriodo(ano){
+  const { data } = await supabase.from('bimestres_periodo').select('*').eq('ano_letivo', ano);
+  const m = {}; (data || []).forEach(r => { m[r.bimestre] = r; });
+  return m;
+}
+function statusBimestre(reg){
+  const hoje = hojeISO();
+  const ini = reg?.data_inicio || null, fim = reg?.data_fim || null;
+  const lib = reg?.liberacao || 'automatico';
+  const configurado = !!(ini && fim);
+  const dentro = configurado && hoje >= ini && hoje <= fim;
+  const aberto = lib === 'aberto' ? true : lib === 'fechado' ? false : (!configurado || dentro);
+  let texto;
+  if(lib === 'aberto') texto = 'Aberto manualmente pela administração/coordenação';
+  else if(lib === 'fechado') texto = 'Fechado manualmente pela administração/coordenação';
+  else if(!configurado) texto = 'Datas do bimestre ainda não cadastradas — digitação liberada';
+  else if(dentro) texto = `Aberto — dentro do período (${formatarDataBR(ini)} a ${formatarDataBR(fim)})`;
+  else if(hoje < ini) texto = `Fechado — o bimestre começa em ${formatarDataBR(ini)}`;
+  else texto = `Fechado — o bimestre terminou em ${formatarDataBR(fim)}`;
+  return { aberto, lib, configurado, dentro, ini, fim, foraDoPeriodo: configurado && !dentro, texto, justificativa: reg?.justificativa || '' };
+}
+
+function abrirModalLiberacaoBimestre(ano, bim, st, aoConcluir){
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  modal.innerHTML = `
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-topo"><h3>Digitação de notas — ${bim}º bimestre de ${ano}</h3><button data-fechar>✕</button></div>
+      <p style="font-size:13px;margin:0 0 10px;"><b>Situação atual:</b> ${esc(st.texto)}${st.justificativa ? `<br/><span style="color:var(--texto-suave);">Justificativa: ${esc(st.justificativa)}</span>` : ''}</p>
+      <div id="msg-lib-bim"></div>
+      <form id="form-lib-bim">
+        <div class="campo">
+          <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-bottom:6px;"><input type="radio" name="lib-acao" value="aberto" style="width:auto;margin-top:3px;" ${st.lib==='aberto'?'checked':''}/> <span><b>Abrir</b> a digitação para os professores</span></label>
+          <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-bottom:6px;"><input type="radio" name="lib-acao" value="fechado" style="width:auto;margin-top:3px;" ${st.lib==='fechado'?'checked':''}/> <span><b>Fechar</b> a digitação para os professores</span></label>
+          <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;"><input type="radio" name="lib-acao" value="automatico" style="width:auto;margin-top:3px;" ${st.lib==='automatico'?'checked':''}/> <span><b>Automático</b> — aberto só entre o início e o término do bimestre</span></label>
+        </div>
+        <div class="campo"><label>Justificativa <span id="lib-obrig" style="color:var(--erro);"></span></label><textarea id="lib-just" rows="3" placeholder="Ex: Correção de notas lançadas com erro, autorizada pela direção"></textarea></div>
+        <p style="font-size:12px;color:var(--texto-suave);margin:0 0 10px;">Administração e coordenação continuam podendo lançar notas mesmo com a digitação fechada. Toda alteração fica registrada com data, nome e justificativa.</p>
+        <button class="botao terracota" type="submit" id="btn-lib-bim">Salvar</button>
+      </form>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', () => modal.remove()));
+  modal.addEventListener('click', (e) => { if(e.target === modal) modal.remove(); });
+  const atualizarObrig = () => {
+    const acao = modal.querySelector('input[name="lib-acao"]:checked')?.value;
+    modal.querySelector('#lib-obrig').textContent = (acao === 'aberto' && st.foraDoPeriodo) ? '(obrigatória: o bimestre está fora do período)' : '(opcional)';
+  };
+  modal.querySelectorAll('input[name="lib-acao"]').forEach(r => r.addEventListener('change', atualizarObrig));
+  atualizarObrig();
+  modal.querySelector('#form-lib-bim').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = modal.querySelector('#msg-lib-bim');
+    const acao = modal.querySelector('input[name="lib-acao"]:checked')?.value;
+    const just = modal.querySelector('#lib-just').value.trim();
+    if(!acao){ msg.innerHTML = '<div class="msg-erro">Escolha uma opção.</div>'; return; }
+    if(acao === 'aberto' && st.foraDoPeriodo && just.length < 10){ msg.innerHTML = '<div class="msg-erro">Informe a justificativa da abertura fora do período (mínimo de 10 caracteres).</div>'; return; }
+    const btn = modal.querySelector('#btn-lib-bim'); btn.disabled = true; btn.textContent = 'Salvando…';
+    const { error } = await supabase.rpc('definir_liberacao_bimestre', { p_ano: ano, p_bim: bim, p_acao: acao, p_justificativa: just || null });
+    if(error){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; btn.disabled = false; btn.textContent = 'Salvar'; return; }
+    modal.remove();
+    if(aoConcluir) aoConcluir();
+  });
+}
+
+async function renderizarBimestres(el){
+  el.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
+  const anoAtual = new Date().getFullYear();
+  const anos = [...new Set(ESTADO.turmas.map(t => Number(t.ano_letivo)).filter(Boolean).concat([anoAtual, anoAtual + 1]))].sort((a, b) => b - a);
+  if(!ESTADO.bimestresAno) ESTADO.bimestresAno = anoAtual;
+  const ano = ESTADO.bimestresAno;
+  const podeGerir = ['admin', 'coordenacao'].includes(ESTADO.perfil.role);
+  const [periodos, { data: logs }] = await Promise.all([
+    carregarBimestresPeriodo(ano),
+    supabase.from('bimestres_liberacao_log').select('*').eq('ano_letivo', ano).order('criado_em', { ascending: false }).limit(40),
+  ]);
+  const rotuloAcao = { aberto: 'Abriu a digitação', fechado: 'Fechou a digitação', automatico: 'Voltou ao automático', periodo: 'Alterou o período' };
+  const linhas = [1, 2, 3, 4].map(b => {
+    const r = periodos[b] || {};
+    const st = statusBimestre(r);
+    const cor = st.aberto ? '#2f7d4f' : '#a33a2a';
+    return `<tr>
+      <td style="font-weight:700;">${b}º bimestre</td>
+      <td><input type="date" id="bim-ini-${b}" value="${r.data_inicio || ''}" ${podeGerir ? '' : 'disabled'} /></td>
+      <td><input type="date" id="bim-fim-${b}" value="${r.data_fim || ''}" ${podeGerir ? '' : 'disabled'} /></td>
+      <td><span style="font-weight:700;color:${cor};">${st.aberto ? '● Aberto' : '● Fechado'}</span><div style="font-size:12px;color:var(--texto-suave);">${esc(st.texto)}${st.justificativa ? ` — “${esc(st.justificativa)}”` : ''}</div></td>
+      <td style="white-space:nowrap;">${podeGerir ? `<button class="botao secundario pequeno" data-bim-salvar="${b}" style="width:auto;">Salvar datas</button> <button class="botao terracota pequeno" data-bim-lib="${b}" style="width:auto;">Abrir / fechar</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+  const linhasLog = (logs || []).map(l => `<tr>
+      <td style="white-space:nowrap;">${new Date(l.criado_em).toLocaleString('pt-BR')}</td><td>${l.bimestre}º</td>
+      <td>${rotuloAcao[l.acao] || esc(l.acao)}${l.fora_do_periodo ? ' <span class="pill cinza">fora do período</span>' : ''}${l.detalhe ? ` — ${esc(l.detalhe)}` : ''}</td>
+      <td>${esc(l.justificativa || '—')}</td><td>${esc(l.usuario_nome || '—')}</td></tr>`).join('');
+  el.innerHTML = `
+    <div class="painel">
+      <div class="barra" style="padding:10px 14px;flex-wrap:wrap;gap:12px;">
+        <strong>Bimestres e liberação de notas</strong>
+        <div class="campo" style="margin:0;width:110px;"><select id="bim-ano">${anos.map(a => `<option value="${a}" ${a === ano ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
+      </div>
+      <div style="padding:12px 14px;">
+        <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 12px;">Informe o início e o término de cada bimestre. No modo <b>automático</b>, o professor só digita notas e avaliações do bimestre entre essas datas; fora delas a digitação fica fechada. Administração e coordenação podem abrir ou fechar manualmente a qualquer momento — para abrir fora do período é obrigatório informar a justificativa. Bimestre sem datas cadastradas fica liberado. As datas também alimentam as <b>faltas por bimestre</b> do boletim.</p>
+        <div id="msg-bimestres" style="margin-bottom:8px;"></div>
+        <div style="overflow-x:auto;"><table class="tabela-compacta"><thead><tr><th>Bimestre</th><th>Início</th><th>Término</th><th>Digitação de notas</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
+        <div class="secao-titulo" style="margin-top:18px;">Histórico de alterações</div>
+        ${linhasLog ? `<div style="overflow-x:auto;"><table class="tabela-compacta"><thead><tr><th>Quando</th><th>Bim.</th><th>O que foi feito</th><th>Justificativa</th><th>Quem</th></tr></thead><tbody>${linhasLog}</tbody></table></div>` : '<p style="font-size:13px;color:var(--texto-suave);">Nenhuma alteração registrada neste ano.</p>'}
+      </div>
+    </div>`;
+  document.getElementById('bim-ano').addEventListener('change', e => { ESTADO.bimestresAno = Number(e.target.value); renderizarBimestres(el); });
+  el.querySelectorAll('[data-bim-salvar]').forEach(btn => btn.addEventListener('click', async () => {
+    const b = Number(btn.dataset.bimSalvar);
+    const ini = document.getElementById(`bim-ini-${b}`).value, fim = document.getElementById(`bim-fim-${b}`).value;
+    const msg = document.getElementById('msg-bimestres');
+    if(!ini || !fim){ msg.innerHTML = '<div class="msg-erro">Informe o início e o término.</div>'; return; }
+    if(fim < ini){ msg.innerHTML = '<div class="msg-erro">O término não pode ser anterior ao início.</div>'; return; }
+    const anterior = periodos[b - 1];
+    if(anterior?.data_fim && ini <= anterior.data_fim){ msg.innerHTML = `<div class="msg-erro">O ${b}º bimestre deve começar depois do término do ${b - 1}º (${formatarDataBR(anterior.data_fim)}).</div>`; return; }
+    btn.disabled = true;
+    const { error } = await supabase.rpc('salvar_periodo_bimestre', { p_ano: ano, p_bim: b, p_inicio: ini, p_fim: fim });
+    if(error){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; btn.disabled = false; return; }
+    renderizarBimestres(el);
+  }));
+  el.querySelectorAll('[data-bim-lib]').forEach(btn => btn.addEventListener('click', () => {
+    const b = Number(btn.dataset.bimLib);
+    abrirModalLiberacaoBimestre(ano, b, statusBimestre(periodos[b]), () => renderizarBimestres(el));
+  }));
+}
+
 function renderizarCadastro(el){
   const podeDiasLetivos = ESTADO.perfil.role === 'admin' || ESTADO.perfil.role === 'secretaria';
   if(ESTADO.subCadastro === 'dias_letivos' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'renovacao' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
+  const podeBimestres = ['admin','secretaria','coordenacao'].includes(ESTADO.perfil.role);
+  if(ESTADO.subCadastro === 'bimestres' && !podeBimestres) ESTADO.subCadastro = 'alunos';
   const abas = [
     { id:'alunos', label:'Estudantes' },
     { id:'turmas', label:'Turmas' },
     { id:'funcionarios', label:'Funcionário' },
     ...(podeDiasLetivos ? [{ id:'dias_letivos', label:'Dias Letivos' }] : []),
+    ...(podeBimestres ? [{ id:'bimestres', label:'Bimestres' }] : []),
     { id:'arquivo_morto', label:'Arquivo Inativo' },
     ...(podeDiasLetivos ? [{ id:'renovacao', label:'Renovação de Matrícula' }] : []),
   ];
@@ -1382,6 +1516,7 @@ function renderizarCadastro(el){
   if(ESTADO.subCadastro === 'turmas') renderizarTurmas(alvo);
   else if(ESTADO.subCadastro === 'funcionarios') renderizarFuncionarios(alvo);
   else if(ESTADO.subCadastro === 'dias_letivos' && podeDiasLetivos) renderizarDiasLetivos(alvo);
+  else if(ESTADO.subCadastro === 'bimestres' && podeBimestres) renderizarBimestres(alvo);
   else if(ESTADO.subCadastro === 'arquivo_morto') renderizarArquivoMorto(alvo);
   else if(ESTADO.subCadastro === 'renovacao' && podeDiasLetivos) renderizarRenovacaoMatricula(alvo);
   else renderizarAlunos(alvo);
@@ -6362,6 +6497,20 @@ async function renderizarDiario(el){
     else if(emLicenca.length) nomesProfessores = emLicenca.join(' / ') + ' (em licença)';
   }
 
+  const periodosBim = await carregarBimestresPeriodo(ano);
+  const stBim = statusBimestre(periodosBim[DIARIO.bim]);
+  const bloqueadoProf = ehProfessor && !stBim.aberto; // o banco também recusa a gravação (RLS)
+  const gerenciaLiberacao = ['admin', 'coordenacao'].includes(perfil.role);
+  let avisoBim = '';
+  if(ehProfessor){
+    if(!stBim.aberto) avisoBim = `<div class="msg-erro" style="margin-bottom:12px;">🔒 <b>Digitação de notas fechada para o ${DIARIO.bim}º bimestre.</b> ${esc(stBim.texto)}. Para lançar ou corrigir notas, peça a abertura à coordenação.</div>`;
+    else if(stBim.lib === 'aberto') avisoBim = `<div style="margin-bottom:12px;padding:9px 12px;border:1px solid #d9b44a;background:#fdf6dc;border-radius:8px;font-size:13px;">🔓 Digitação aberta excepcionalmente pela coordenação${stBim.justificativa ? ` — “${esc(stBim.justificativa)}”` : ''}.</div>`;
+    else if(stBim.configurado) avisoBim = `<div style="margin-bottom:12px;font-size:12.5px;color:var(--texto-suave);">Período de digitação do ${DIARIO.bim}º bimestre: ${formatarDataBR(stBim.ini)} a ${formatarDataBR(stBim.fim)}.</div>`;
+  } else if(gerenciaLiberacao){
+    avisoBim = `<div style="margin-bottom:12px;padding:9px 12px;border:1px solid var(--borda);background:var(--areia);border-radius:8px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <span>${stBim.aberto ? '🔓' : '🔒'} <b>Digitação dos professores no ${DIARIO.bim}º bimestre:</b> ${esc(stBim.texto)}</span>
+      <button class="botao secundario pequeno" id="dr-liberacao" style="width:auto;">Abrir / fechar</button></div>`;
+  }
   const abas = [['notas', 'Notas'], ['avaliacoes', 'Avaliações'], ['aulas', 'Registro de aula'], ['resumo', 'Resumo do ano']];
   el.innerHTML = `
     <div class="cabecalho-pagina">
@@ -6377,6 +6526,7 @@ async function renderizarDiario(el){
         <div class="campo" style="margin:0;"><label>Bimestre</label><select id="dr-bim">${[1,2,3,4].map(b => `<option value="${b}" ${b===DIARIO.bim?'selected':''}>${b}º bimestre</option>`).join('')}</select></div>
       </div>
     </div>
+    ${avisoBim}
     <div class="subtabs">${abas.map(([k, n]) => `<button class="aba-cadastro ${DIARIO.aba===k?'ativa':''}" data-dr-aba="${k}">${n}</button>`).join('')}</div>
     <div id="dr-corpo"><p style="color:var(--texto-suave);">Carregando…</p></div>`;
 
@@ -6384,6 +6534,7 @@ async function renderizarDiario(el){
   document.getElementById('dr-comp').addEventListener('change', e => { DIARIO.comp = e.target.value; renderizarDiario(el); });
   document.getElementById('dr-bim').addEventListener('change', e => { DIARIO.bim = parseInt(e.target.value, 10); renderizarDiario(el); });
   el.querySelectorAll('[data-dr-aba]').forEach(b => b.addEventListener('click', () => { DIARIO.aba = b.dataset.drAba; renderizarDiario(el); }));
+  document.getElementById('dr-liberacao')?.addEventListener('click', () => abrirModalLiberacaoBimestre(ano, DIARIO.bim, stBim, () => renderizarDiario(el)));
 
   const corpo = document.getElementById('dr-corpo');
   if(!turmaEscolhida){ corpo.innerHTML = '<div class="painel"><p style="color:var(--texto-suave);margin:0;">👆 Selecione a <b>turma</b> acima para lançar notas, avaliações e o registro de aula.</p></div>'; return; }
@@ -6393,8 +6544,9 @@ async function renderizarDiario(el){
     .slice().sort((a, b) => a.nome.localeCompare(b.nome));
   const chaveBase = { turma_id: DIARIO.turmaId, componente: DIARIO.comp };
 
-  if(DIARIO.aba === 'notas') await abaNotasDiario(corpo, { alunos, podeEditar, ano, nomeComp, chaveBase });
-  else if(DIARIO.aba === 'avaliacoes') await abaAvaliacoesDiario(corpo, { podeEditar, ano, nomeComp, chaveBase });
+  const podeEditarNotas = podeEditar && !bloqueadoProf;
+  if(DIARIO.aba === 'notas') await abaNotasDiario(corpo, { alunos, podeEditar: podeEditarNotas, ano, nomeComp, chaveBase });
+  else if(DIARIO.aba === 'avaliacoes') await abaAvaliacoesDiario(corpo, { podeEditar: podeEditarNotas, ano, nomeComp, chaveBase });
   else if(DIARIO.aba === 'aulas') await abaAulasDiario(corpo, { podeEditar, nomeComp, chaveBase });
   else await abaResumoDiario(corpo, { alunos, ano, nomeComp, chaveBase });
 }
@@ -16441,7 +16593,7 @@ function renderizarRelBoletins(el){
           <input type="checkbox" id="bol-faltas" ${incluirFaltas?'checked':''} style="width:auto;" />
           Imprimir colunas de faltas e percentual de frequência por disciplina
         </label>
-        <p style="font-size:12px;color:var(--texto-suave);margin:0 0 12px 26px;">Opcional. A falta do dia é contada <b>só nas disciplinas que têm aula naquele dia da semana</b>, conforme a grade semanal da turma (turmas sem grade cadastrada usam a falta do dia em todas as disciplinas). Fevereiro a junho só têm o total de faltas do mês, sem a data; nesses meses a divisão por disciplina é uma estimativa proporcional. Se a Ficha Individual tiver a coluna "Faltas" da disciplina preenchida, esse valor tem prioridade.</p>
+        <p style="font-size:12px;color:var(--texto-suave);margin:0 0 12px 26px;">Opcional. A falta do dia é contada <b>só nas disciplinas que têm aula naquele dia da semana</b>, conforme a grade semanal da turma (turmas sem grade cadastrada usam a falta do dia em todas as disciplinas). Se o início e o término dos 4 bimestres estiverem cadastrados (Cadastro › Bimestres), o boletim também traz as faltas de cada bimestre. Fevereiro a junho só têm o total de faltas do mês, sem a data; nesses meses a divisão por disciplina e por bimestre é uma estimativa proporcional. Se a Ficha Individual tiver a coluna "Faltas" da disciplina preenchida, esse valor tem prioridade.</p>
         <button class="botao terracota pequeno" id="btn-rel-boletim" style="width:auto;">🖨️ Gerar boletins</button>
         <div id="msg-rel-boletim" style="margin-top:10px;font-size:13px;"></div>
       </div>
@@ -16460,7 +16612,7 @@ function renderizarRelBoletins(el){
 // Para turmas com grade semanal cadastrada (horario_turma) também devolve, por disciplina, as faltas do dia contadas só nas
 // disciplinas que tinham aula naquele dia da semana (porDisc). Meses sem o dia de cada falta (histórico fechado, só total do mês)
 // entram por estimativa proporcional aos dias da semana em que a disciplina tem aula.
-async function calcularFaltasAnuaisBoletim(alunos, ano){
+async function calcularFaltasAnuaisBoletim(alunos, ano, periodos){
   const hoje = new Date();
   const mesCorte = hoje.getFullYear() === ano ? hoje.getMonth() + 1 : (hoje.getFullYear() > ano ? 13 : 1); // meses < mesCorte entram
   const meses = [2,3,4,5,6,7,8,9,10,11,12].filter(m => m < mesCorte);
@@ -16502,6 +16654,19 @@ async function calcularFaltasAnuaisBoletim(alunos, ano){
     } catch(e){ console.warn('datas_chamada_turmas:', e.message); }
   }
   const diaSemanaDe = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getDay(); }; // 1..5 = seg..sex
+  // faltas por bimestre (só quando os 4 períodos estão cadastrados)
+  const usaBim = !!periodos && [1,2,3,4].every(b => periodos[b]?.data_inicio && periodos[b]?.data_fim);
+  const bimDe = (iso) => { for(let b = 1; b <= 4; b++){ if(iso >= periodos[b].data_inicio && iso <= periodos[b].data_fim) return b; } return 0; };
+  // fração dos dias úteis do mês que cai dentro do bimestre (para repartir o total mensal dos meses sem data de cada falta)
+  const pesoMesNoBim = (m, b) => {
+    let tot = 0, dentro = 0;
+    for(let d = 1, ult = new Date(ano, m, 0).getDate(); d <= ult; d++){
+      const ds = new Date(ano, m - 1, d).getDay(); if(ds < 1 || ds > 5) continue;
+      tot++; const iso = `${ano}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      if(iso >= periodos[b].data_inicio && iso <= periodos[b].data_fim) dentro++;
+    }
+    return tot ? dentro / tot : 0;
+  };
 
   alunos.forEach(a => {
     let dias = 0, faltas = 0, temDado = false;
@@ -16520,6 +16685,14 @@ async function calcularFaltasAnuaisBoletim(alunos, ano){
     });
     if(!(temDado && dias)) return;
     resultado[a.id] = { faltas, dias, percentual: Math.max(0, Math.round(((dias - faltas) / dias) * 100)) };
+    const mesDeIso = (iso) => parseInt(iso.slice(5,7), 10);
+    if(usaBim){
+      const pb = { 1: 0, 2: 0, 3: 0, 4: 0 };
+      (datasFalta[a.id] || []).forEach(dt => { if(mesesVivos.includes(mesDeIso(dt))){ const b = bimDe(dt); if(b) pb[b]++; } });
+      mesesHist.forEach(m => { for(let b = 1; b <= 4; b++) pb[b] += mapaHist[`${a.id}-${m}`] * pesoMesNoBim(m, b); });
+      for(let b = 1; b <= 4; b++) pb[b] = Math.round(pb[b]);
+      resultado[a.id].porBim = pb;
+    }
 
     const gradeTurma = grade[a.turma_id];
     if(!gradeTurma) return;
@@ -16544,13 +16717,20 @@ async function calcularFaltasAnuaisBoletim(alunos, ano){
       mesesHist.forEach(m => { f += mapaHist[`${a.id}-${m}`] * nd / 5; base += (mapaDias[m] || 0) * nd / 5; });
       f = Math.round(f); base = Math.round(base);
       porDisc[comp] = { faltas: f, base, percentual: base ? Math.max(0, Math.round(((base - f) / base) * 100)) : null };
+      if(usaBim){
+        const pb = { 1: 0, 2: 0, 3: 0, 4: 0 };
+        (datasFalta[a.id] || []).forEach(dt => { if(mesesVivos.includes(mesDe(dt)) && gradeTurma[diaSemanaDe(dt)]?.has(comp)){ const b = bimDe(dt); if(b) pb[b]++; } });
+        mesesHist.forEach(m => { for(let b = 1; b <= 4; b++) pb[b] += mapaHist[`${a.id}-${m}`] * pesoMesNoBim(m, b) * nd / 5; });
+        for(let b = 1; b <= 4; b++) pb[b] = Math.round(pb[b]);
+        porDisc[comp].porBim = pb;
+      }
     });
     resultado[a.id].porDisc = porDisc;
   });
   return resultado;
 }
 
-function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFaltas){
+function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFaltas, comBimestre){
   const notas = ficha?.notas || {};
   const componentes = componentesFicha(turma.nome, notas, ficha?.progressao_parcial || {});
   const txt = (v) => (v == null ? '' : String(v)).trim();
@@ -16574,21 +16754,22 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
     if(incluirFaltas){
       // prioridade: faltas lançadas na disciplina (Ficha) > faltas por disciplina pela grade semanal > resumo da Ficha > faltas do dia a dia
       const fDisc = txt(v.faltas);
-      let q = '', p = '';
+      let q = '', p = '', pb = null;
       if(/^\d+$/.test(fDisc)){
         q = fDisc;
         if(faltasInfo && faltasInfo.dias) p = Math.max(0, Math.round(((faltasInfo.dias - parseInt(fDisc, 10)) / faltasInfo.dias) * 100)) + '%';
       } else if(faltasInfo && faltasInfo.porDisc){
         // turma com grade semanal: só conta a falta do dia nas disciplinas que tinham aula naquele dia
         const d = faltasInfo.porDisc[chave];
-        if(d){ q = String(d.faltas); p = d.percentual !== null ? d.percentual + '%' : ''; }
+        if(d){ q = String(d.faltas); p = d.percentual !== null ? d.percentual + '%' : ''; pb = d.porBim || null; }
       } else if(txt(ficha?.quantidade_faltas) || txt(ficha?.percentual_frequencia)){
         q = txt(ficha?.quantidade_faltas); p = txt(ficha?.percentual_frequencia);
         if(p && !p.includes('%')) p += '%';
       } else if(faltasInfo){
-        q = String(faltasInfo.faltas); p = faltasInfo.percentual + '%';
+        q = String(faltasInfo.faltas); p = faltasInfo.percentual + '%'; pb = faltasInfo.porBim || null;
       }
-      colsFaltas = `<td>${esc(q)}</td><td>${esc(p)}</td>`;
+      const celBim = comBimestre ? [1,2,3,4].map(b => `<td>${pb && pb[b] !== undefined && pb[b] !== null ? pb[b] : ''}</td>`).join('') : '';
+      colsFaltas = `${celBim}<td>${esc(q)}</td><td>${esc(p)}</td>`;
     }
     const situacao = rotuloResultado[txt(v.resultado)] || (txt(v.notaFinal) && notaFinalNum === null ? esc(txt(v.notaFinal).toUpperCase()) : '');
     return `<tr>
@@ -16608,7 +16789,7 @@ function htmlBoletimEstudante(aluno, turma, ano, ficha, faltasInfo, incluirFalta
       <tr><td>TURMA: <b>${esc(turma.nome)}</b></td><td>TURNO: <b>${esc((turma.turno || '').toUpperCase())}</b></td><td>ANO: <b>${ano}</b></td></tr>
     </table>
     <table class="notas">
-      <thead><tr><th style="width:23%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? '<th>FALTAS</th><th>FREQ. %</th>' : ''}<th style="width:14%;">SITUAÇÃO</th></tr></thead>
+      <thead><tr><th style="width:${incluirFaltas && comBimestre ? 17 : 23}%;text-align:left;padding-left:4px;">DISCIPLINAS</th><th>1º BIM</th><th>2º BIM</th><th>3º BIM</th><th>4º BIM</th><th>MÉDIA ANUAL</th><th>REC</th><th>MÉDIA FINAL</th>${incluirFaltas ? `${comBimestre ? '<th>FALTAS 1º B</th><th>FALTAS 2º B</th><th>FALTAS 3º B</th><th>FALTAS 4º B</th><th>TOTAL FALTAS</th>' : '<th>FALTAS</th>'}<th>FREQ. %</th>` : ''}<th style="width:${incluirFaltas && comBimestre ? 10 : 14}%;">SITUAÇÃO</th></tr></thead>
       <tbody>${linhas}</tbody>
     </table>
   </div>`;
@@ -16634,11 +16815,13 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
       if(error) throw error;
       (data||[]).forEach(f => { fichas[f.aluno_id] = f; });
     }
-    const faltas = incluirFaltas ? await calcularFaltasAnuaisBoletim(alunos, ano) : {};
+    const periodos = incluirFaltas ? await carregarBimestresPeriodo(ano) : null;
+    const comBimestre = !!periodos && [1,2,3,4].every(b => periodos[b]?.data_inicio && periodos[b]?.data_fim);
+    const faltas = incluirFaltas ? await calcularFaltasAnuaisBoletim(alunos, ano, periodos) : {};
     const ordenados = [];
     turmas.forEach(t => alunos.filter(a => a.turma_id === t.id).sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR')).forEach(a => ordenados.push({ a, t })));
     const semFicha = ordenados.filter(({ a }) => !fichas[a.id]).length;
-    const boletins = ordenados.map(({ a, t }) => htmlBoletimEstudante(a, t, ano, fichas[a.id], faltas[a.id], incluirFaltas));
+    const boletins = ordenados.map(({ a, t }) => htmlBoletimEstudante(a, t, ano, fichas[a.id], faltas[a.id], incluirFaltas, comBimestre));
     const paginas = [];
     for(let i = 0; i < boletins.length; i += 3) paginas.push(`<div class="pagina">${boletins.slice(i, i + 3).join('')}</div>`);
     janela.document.open();
@@ -16667,7 +16850,7 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
     <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 400); };<\/script></body></html>`);
     janela.document.close();
     janela.focus();
-    msgEl.innerHTML = `<span style="color:var(--texto-suave);">${boletins.length} boletim(ns) em ${paginas.length} página(s).${semFicha ? ` <b>${semFicha}</b> estudante(s) sem Ficha de Notas lançada saem com os campos em branco.` : ''}</span>`;
+    msgEl.innerHTML = `<span style="color:var(--texto-suave);">${boletins.length} boletim(ns) em ${paginas.length} página(s).${semFicha ? ` <b>${semFicha}</b> estudante(s) sem Ficha de Notas lançada saem com os campos em branco.` : ''}${incluirFaltas && !comBimestre ? ' As faltas por bimestre não foram incluídas porque o início e o término dos 4 bimestres ainda não foram cadastrados (Cadastro › Bimestres).' : ''}</span>`;
   } catch(err){
     if(janela) janela.close();
     msgEl.innerHTML = `<div class="msg-erro">${esc(err.message || String(err))}</div>`;
