@@ -17441,6 +17441,7 @@ function autorizacaoEstado(){
     local: 'Centro Espírita Seara de Deus', endereco: 'Rua Walfrido Lins de Moraes, 289 - Janga, Paulista/PE',
     saida: '07:30', concentracao: 'Escola Municipal Jaime Gonçalves Bold', obs: '',
     modo: 'turma', turmas: [], alunos: [], busca: '', responsavel: 'principal',
+    salvaId: null, titulo: '',
   };
   return ESTADO.autoriz;
 }
@@ -17454,7 +17455,7 @@ function autFmtData(iso){
   return `${m[3]}/${m[2]}/${m[1]} (${d.toLocaleDateString('pt-BR', { weekday: 'long' })})`;
 }
 
-function renderizarRelAutorizacoes(el){
+async function renderizarRelAutorizacoes(el){
   const A = autorizacaoEstado();
   const turmas = turmasAnoAtual().slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
   A.turmas = A.turmas.filter(id => turmas.some(t => t.id === id));
@@ -17468,7 +17469,11 @@ function renderizarRelAutorizacoes(el){
   const caixa = (marcada) => `display:flex;align-items:center;gap:8px;font-size:13.5px;padding:6px 10px;border:1px solid var(--borda);border-radius:8px;cursor:pointer;background:${marcada ? 'var(--areia-escura)' : 'transparent'};`;
   el.innerHTML = `
     <div class="painel" style="margin-bottom:14px;">
-      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Evento</b></div>
+      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Autorizações salvas</b></div>
+      <div id="aut-salvas" style="padding:12px 16px;font-size:13.5px;color:var(--texto-suave);">Carregando…</div>
+    </div>
+    <div class="painel" style="margin-bottom:14px;">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Evento</b>${A.salvaId ? ` <span style="font-size:12.5px;color:var(--texto-suave);">— editando a autorização salva “${esc(A.titulo)}”</span>` : ''}</div>
       <div style="padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 14px;">
         <div class="campo" style="margin:0;grid-column:1/-1;"><label>Nome do evento</label><input type="text" id="aut-evento" value="${esc(A.evento)}" placeholder="Ex.: Formatura do PROERD" /></div>
         <div class="campo" style="margin:0;"><label>Data</label><input type="date" id="aut-data" value="${esc(A.data)}" /></div>
@@ -17519,6 +17524,12 @@ function renderizarRelAutorizacoes(el){
           <button class="botao terracota pequeno" id="btn-aut-gerar" style="width:auto;" ${qtd?'':'disabled'}>🖨️ Gerar autorizações (${qtd})</button>
           <button class="botao secundario pequeno" id="btn-aut-branco" style="width:auto;">🖨️ Folha em branco (2 autorizações)</button>
         </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;border-top:1px solid var(--borda);padding-top:12px;">
+          <div class="campo" style="margin:0;min-width:260px;flex:1;max-width:420px;"><label>Título para salvar</label><input type="text" id="aut-titulo" value="${esc(A.titulo)}" placeholder="Ex.: Formatura do PROERD — 10/12/2026" /></div>
+          <button class="botao terracota pequeno" id="btn-aut-salvar" style="width:auto;">💾 ${A.salvaId ? 'Atualizar autorização salva' : 'Salvar autorização'}</button>
+          ${A.salvaId ? '<button class="botao secundario pequeno" id="btn-aut-salvar-nova" style="width:auto;">Salvar como nova</button><button class="botao secundario pequeno" id="btn-aut-novo" style="width:auto;">Começar outra</button>' : ''}
+        </div>
+        <div id="aut-msg"></div>
         <p style="font-size:12.5px;color:var(--texto-suave);margin:0;">Sai em A4 com <b>2 autorizações por folha</b>, em ordem alfabética dentro de cada turma, com o nome e a turma do estudante já preenchidos. Local, data e assinatura do responsável ficam para preencher à mão. A frase da autorização monta-se com o que você digitar acima; campos vazios (por exemplo, sem transporte) não aparecem.</p>
       </div>
     </div>`;
@@ -17550,6 +17561,67 @@ function renderizarRelAutorizacoes(el){
   document.getElementById('aut-limpar-alunos')?.addEventListener('click', () => { ler(); A.alunos = []; renderizarRelAutorizacoes(el); });
   document.getElementById('btn-aut-gerar').addEventListener('click', () => { ler(); imprimirAutorizacoesEvento(A, false); });
   document.getElementById('btn-aut-branco').addEventListener('click', () => { ler(); imprimirAutorizacoesEvento(A, true); });
+
+  const msgEl = document.getElementById('aut-msg');
+  const dadosParaSalvar = () => ({
+    evento: A.evento, data: A.data, hIni: A.hIni, hFim: A.hFim, local: A.local, endereco: A.endereco,
+    saida: A.saida, concentracao: A.concentracao, obs: A.obs, modo: A.modo, turmas: A.turmas, alunos: A.alunos, responsavel: A.responsavel,
+  });
+  const tituloPadrao = () => ((A.evento || '').trim() || 'Autorização') + (A.data ? ' — ' + formatarDataBR(A.data) : '');
+  const salvar = async (comoNova) => {
+    ler();
+    const inp = document.getElementById('aut-titulo');
+    const titulo = (inp.value || '').trim() || tituloPadrao();
+    const btn = document.getElementById(comoNova ? 'btn-aut-salvar-nova' : 'btn-aut-salvar');
+    btn.disabled = true;
+    const { data, error } = await supabase.rpc('salvar_autorizacao', { p_id: comoNova ? null : A.salvaId, p_titulo: titulo, p_dados: dadosParaSalvar() });
+    if(error){ btn.disabled = false; msgEl.innerHTML = `<div class="msg-erro">Não foi possível salvar: ${esc(error.message)}</div>`; return; }
+    A.salvaId = data; A.titulo = titulo;
+    await renderizarRelAutorizacoes(el);
+    document.getElementById('aut-msg').innerHTML = `<div class="msg-ok">Autorização salva. Ela já aparece em “Autorizações salvas” para reimpressão.</div>`;
+  };
+  document.getElementById('btn-aut-salvar').addEventListener('click', () => salvar(false));
+  document.getElementById('btn-aut-salvar-nova')?.addEventListener('click', () => salvar(true));
+  document.getElementById('btn-aut-novo')?.addEventListener('click', () => { ler(); A.salvaId = null; A.titulo = ''; renderizarRelAutorizacoes(el); });
+
+  // lista de salvas
+  (async () => {
+    const box = document.getElementById('aut-salvas');
+    const { data, error } = await supabase.from('autorizacoes_salvas').select('id, titulo, dados, criado_por_nome, criado_em, atualizado_por_nome, atualizado_em').order('atualizado_em', { ascending: false });
+    if(!document.getElementById('aut-salvas')) return;
+    if(error){ box.innerHTML = `<span style="color:#b00020;">Não foi possível carregar as salvas: ${esc(error.message)}</span>`; return; }
+    if(!data.length){ box.innerHTML = 'Nenhuma autorização salva ainda. Preencha o evento abaixo e use “Salvar autorização”.'; return; }
+    const quando = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Recife', dateStyle: 'short', timeStyle: 'short' });
+    const mapa = Object.fromEntries(data.map(r => [r.id, r]));
+    box.innerHTML = data.map(r => {
+      const d = r.dados || {};
+      const n = d.modo === 'turma' ? `${(d.turmas || []).length} turma(s)` : `${(d.alunos || []).length} estudante(s)`;
+      return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--borda);">
+        <div style="flex:1;min-width:220px;color:var(--texto);"><b>${esc(r.titulo)}</b>${A.salvaId === r.id ? ' <span style="font-size:12px;color:var(--texto-suave);">(em edição)</span>' : ''}<br/>
+          <span style="font-size:12.5px;color:var(--texto-suave);">${esc(n)} · salva por ${esc(r.atualizado_por_nome || r.criado_por_nome || '—')} em ${quando(r.atualizado_em)}</span></div>
+        <button class="botao terracota pequeno" data-aut-reimp="${r.id}" style="width:auto;">🖨️ Reimprimir</button>
+        <button class="botao secundario pequeno" data-aut-abrir="${r.id}" style="width:auto;">✏️ Editar</button>
+        <button class="botao secundario pequeno" data-aut-excluir="${r.id}" style="width:auto;">🗑️ Excluir</button>
+      </div>`;
+    }).join('');
+    const carregar = (r) => { Object.assign(A, { ...r.dados, busca: '', salvaId: r.id, titulo: r.titulo }); };
+    box.querySelectorAll('[data-aut-abrir]').forEach(b => b.addEventListener('click', () => { carregar(mapa[b.dataset.autAbrir]); renderizarRelAutorizacoes(el); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
+    box.querySelectorAll('[data-aut-reimp]').forEach(b => b.addEventListener('click', () => {
+      const r = mapa[b.dataset.autReimp];
+      const copia = { ...A, ...r.dados, busca: '' };
+      const alvo = copia.modo === 'turma' ? (copia.turmas || []).length : (copia.alunos || []).length;
+      if(!alvo){ alert('Esta autorização salva não tem turma/estudante selecionado. Use “Editar” para escolher.'); return; }
+      imprimirAutorizacoesEvento(copia, false);
+    }));
+    box.querySelectorAll('[data-aut-excluir]').forEach(b => b.addEventListener('click', async () => {
+      const r = mapa[b.dataset.autExcluir];
+      if(!confirm(`Excluir a autorização salva “${r.titulo}”?`)) return;
+      const { error: e2 } = await supabase.rpc('excluir_autorizacao', { p_id: r.id });
+      if(e2){ document.getElementById('aut-msg').innerHTML = `<div class="msg-erro">Não foi possível excluir: ${esc(e2.message)}</div>`; return; }
+      if(A.salvaId === r.id){ A.salvaId = null; A.titulo = ''; }
+      renderizarRelAutorizacoes(el);
+    }));
+  })();
 }
 
 async function imprimirAutorizacoesEvento(A, emBranco){
