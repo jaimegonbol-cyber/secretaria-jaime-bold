@@ -17559,7 +17559,18 @@ async function renderizarRelAutorizacoes(el){
   }
   document.getElementById('aut-marcar-lista')?.addEventListener('click', () => { ler(); A.alunos = [...new Set([...A.alunos, ...listaAlunos.map(x => x.a.id)])]; renderizarRelAutorizacoes(el); });
   document.getElementById('aut-limpar-alunos')?.addEventListener('click', () => { ler(); A.alunos = []; renderizarRelAutorizacoes(el); });
-  document.getElementById('btn-aut-gerar').addEventListener('click', () => { ler(); imprimirAutorizacoesEvento(A, false); });
+  // limpa os campos usados (mantém só o modo turma/estudante e a opção de responsável)
+  const limparCampos = () => {
+    Object.assign(A, { evento: '', data: '', hIni: '', hFim: '', local: '', endereco: '', saida: '', concentracao: '', obs: '',
+      turmas: [], alunos: [], busca: '', salvaId: null, titulo: '' });
+  };
+  document.getElementById('btn-aut-gerar').addEventListener('click', () => {
+    ler();
+    const copia = { ...A, turmas: [...A.turmas], alunos: [...A.alunos] }; // a impressão usa a cópia; o formulário é limpo em seguida
+    imprimirAutorizacoesEvento(copia, false);
+    limparCampos(); renderizarRelAutorizacoes(el);
+    document.getElementById('aut-msg').innerHTML = '<div class="msg-ok">Autorização enviada para impressão e campos limpos. Se você a salvou, ela está em “Autorizações salvas”.</div>';
+  });
   document.getElementById('btn-aut-branco').addEventListener('click', () => { ler(); imprimirAutorizacoesEvento(A, true); });
 
   const msgEl = document.getElementById('aut-msg');
@@ -17576,9 +17587,9 @@ async function renderizarRelAutorizacoes(el){
     btn.disabled = true;
     const { data, error } = await supabase.rpc('salvar_autorizacao', { p_id: comoNova ? null : A.salvaId, p_titulo: titulo, p_dados: dadosParaSalvar() });
     if(error){ btn.disabled = false; msgEl.innerHTML = `<div class="msg-erro">Não foi possível salvar: ${esc(error.message)}</div>`; return; }
-    A.salvaId = data; A.titulo = titulo;
+    limparCampos();
     await renderizarRelAutorizacoes(el);
-    document.getElementById('aut-msg').innerHTML = `<div class="msg-ok">Autorização salva. Ela já aparece em “Autorizações salvas” para reimpressão.</div>`;
+    document.getElementById('aut-msg').innerHTML = `<div class="msg-ok">Autorização “${esc(titulo)}” salva e campos limpos. Para reimprimir ou editar, use “Autorizações salvas” no topo.</div>`;
   };
   document.getElementById('btn-aut-salvar').addEventListener('click', () => salvar(false));
   document.getElementById('btn-aut-salvar-nova')?.addEventListener('click', () => salvar(true));
