@@ -17437,9 +17437,9 @@ async function imprimirAutorizacoesLGPD(idsTurmas, opc){
 // ---------------------------------------------------------------
 function autorizacaoEstado(){
   if(!ESTADO.autoriz) ESTADO.autoriz = {
-    evento: 'Formatura do PROERD', data: '2026-12-10', hIni: '08:00', hFim: '11:00',
-    local: 'Centro Espírita Seara de Deus', endereco: 'Rua Walfrido Lins de Moraes, 289 - Janga, Paulista/PE',
-    saida: '07:30', concentracao: 'Escola Municipal Jaime Gonçalves Bold', obs: '',
+    evento: '', data: '', hIni: '', hFim: '',
+    local: '', endereco: '',
+    saida: '', concentracao: '', obs: '',
     modo: 'turma', turmas: [], alunos: [], busca: '', responsavel: 'principal',
     salvaId: null, titulo: '',
   };
@@ -17523,6 +17523,7 @@ async function renderizarRelAutorizacoes(el){
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button class="botao terracota pequeno" id="btn-aut-gerar" style="width:auto;" ${qtd?'':'disabled'}>🖨️ Gerar autorizações (${qtd})</button>
           <button class="botao secundario pequeno" id="btn-aut-branco" style="width:auto;">🖨️ Folha em branco (2 autorizações)</button>
+          <button class="botao secundario pequeno" id="btn-aut-limpar" style="width:auto;">🧹 Limpar campos</button>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;border-top:1px solid var(--borda);padding-top:12px;">
           <div class="campo" style="margin:0;min-width:260px;flex:1;max-width:420px;"><label>Título para salvar</label><input type="text" id="aut-titulo" value="${esc(A.titulo)}" placeholder="Ex.: Formatura do PROERD — 10/12/2026" /></div>
@@ -17564,6 +17565,10 @@ async function renderizarRelAutorizacoes(el){
     Object.assign(A, { evento: '', data: '', hIni: '', hFim: '', local: '', endereco: '', saida: '', concentracao: '', obs: '',
       turmas: [], alunos: [], busca: '', salvaId: null, titulo: '' });
   };
+  document.getElementById('btn-aut-limpar').addEventListener('click', () => {
+    limparCampos(); renderizarRelAutorizacoes(el);
+    document.getElementById('aut-msg').innerHTML = '<div class="msg-ok">Campos limpos.</div>';
+  });
   document.getElementById('btn-aut-gerar').addEventListener('click', () => {
     ler();
     const copia = { ...A, turmas: [...A.turmas], alunos: [...A.alunos] }; // a impressão usa a cópia; o formulário é limpo em seguida
