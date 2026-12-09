@@ -8371,26 +8371,69 @@ function renderizarDeclaracoes(el){
       const d = new Date(hoje.getFullYear(), hoje.getMonth() - offset, 1);
       return { ano: d.getFullYear(), mes: d.getMonth()+1 };
     });
+    if(ESTADO.docUsarAjuste === undefined) ESTADO.docUsarAjuste = true;
     const linhasMeses = mesesPadrao.map(m => `
       <div class="campo" style="margin-bottom:0;">
         <label>${MESES_EXTENSO[m.mes-1]}/${m.ano}</label>
         <input type="text" class="doc-freq-percentual" data-ano="${m.ano}" data-mes="${m.mes}" placeholder="${ESTADO.docAlunoId ? 'Calculando…' : 'Ex: 95%'}" />
+        <div class="doc-freq-nota" data-ano="${m.ano}" data-mes="${m.mes}" style="font-size:11.5px;margin-top:3px;"></div>
       </div>`).join('');
     extra.innerHTML = `
+      <div id="doc-freq-topo"></div>
       <div class="grade-2" style="grid-template-columns:repeat(3, 1fr);gap:10px;margin-top:4px;">
         ${linhasMeses}
       </div>
+      <p style="font-size:12px;color:var(--texto-suave);margin:8px 0 0;">Você pode corrigir o percentual de cada mês. A alteração fica registrada (quem alterou e quando) e vale só para este documento: a frequência real do sistema, usada no cálculo anual, não muda.</p>
     `;
     if(ESTADO.docAlunoId){
-      const campos = extra.querySelectorAll('.doc-freq-percentual');
-      for(const campo of campos){
-        const ano = parseInt(campo.dataset.ano, 10);
-        const mes = parseInt(campo.dataset.mes, 10);
-        calcularPercentualFrequencia(ESTADO.docAlunoId, ano, mes).then(pct => {
-          campo.value = pct === null ? 'sem dados' : `${pct}%`;
-          campo.placeholder = 'Ex: 95%';
+      const alunoId = ESTADO.docAlunoId;
+      (async () => {
+        const campos = Array.from(extra.querySelectorAll('.doc-freq-percentual'));
+        const { data: ajs } = await supabase.from('declaracao_frequencia_ajustes').select('*').eq('aluno_id', alunoId);
+        const mapa = {}; (ajs || []).forEach(x => { mapa[`${x.ano}-${x.mes}`] = x; });
+        extra._ajustes = mapa;
+        const calcs = await Promise.all(campos.map(c => calcularPercentualFrequencia(alunoId, parseInt(c.dataset.ano, 10), parseInt(c.dataset.mes, 10))));
+        if(ESTADO.docAlunoId !== alunoId || !document.body.contains(extra)) return; // trocou de estudante enquanto calculava
+        const nomeUsuario = (x) => esc(x.alterado_por_nome || 'usuário');
+        const quando = (x) => new Date(x.alterado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        const pintar = () => {
+          campos.forEach(c => {
+            const adj = mapa[`${c.dataset.ano}-${c.dataset.mes}`];
+            const nota = extra.querySelector(`.doc-freq-nota[data-ano="${c.dataset.ano}"][data-mes="${c.dataset.mes}"]`);
+            if(!adj){ nota.innerHTML = ''; return; }
+            nota.innerHTML = `<span style="color:var(--erro);font-weight:600;">✏️ Alterada por ${nomeUsuario(adj)} em ${quando(adj)}.</span>
+              <span style="color:var(--texto-suave);">Calculado pelo sistema: ${esc(c.dataset.calc)}.${ESTADO.docUsarAjuste ? '' : ' Este documento usará o valor calculado.'}</span>
+              <a href="#" data-restaurar-freq="${c.dataset.ano}-${c.dataset.mes}" style="color:var(--terracota);">Restaurar valor calculado</a>`;
+          });
+        };
+        campos.forEach((c, i) => {
+          const calc = calcs[i] === null ? 'sem dados' : `${calcs[i]}%`;
+          c.dataset.calc = calc;
+          const adj = mapa[`${c.dataset.ano}-${c.dataset.mes}`];
+          c.value = (adj && ESTADO.docUsarAjuste) ? adj.valor : calc;
+          c.placeholder = 'Ex: 95%';
         });
-      }
+        const topo = extra.querySelector('#doc-freq-topo');
+        if(Object.keys(mapa).some(k => campos.some(c => `${c.dataset.ano}-${c.dataset.mes}` === k))){
+          topo.innerHTML = `<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;margin:4px 0 8px;padding:8px 10px;border:1px solid #d9b44a;background:#fdf6dc;border-radius:8px;">
+            <input type="checkbox" id="doc-usar-ajuste" ${ESTADO.docUsarAjuste ? 'checked' : ''} style="width:auto;margin-top:2px;" />
+            <span><b>Manter as frequências alteradas anteriormente</b> (recomendado: evita dois documentos com informações diferentes para o mesmo estudante). Desmarque para emitir com os valores calculados pelo sistema.</span></label>`;
+          topo.querySelector('#doc-usar-ajuste').addEventListener('change', (e) => {
+            ESTADO.docUsarAjuste = e.target.checked;
+            campos.forEach(c => { const adj = mapa[`${c.dataset.ano}-${c.dataset.mes}`]; if(adj) c.value = ESTADO.docUsarAjuste ? adj.valor : c.dataset.calc; });
+            pintar();
+          });
+        }
+        pintar();
+        extra.addEventListener('click', async (e) => {
+          const link = e.target.closest('[data-restaurar-freq]'); if(!link) return;
+          e.preventDefault();
+          const [ano, mes] = link.dataset.restaurarFreq.split('-').map(Number);
+          const { error } = await supabase.rpc('restaurar_frequencia_calculada', { p_aluno: alunoId, p_ano: ano, p_mes: mes });
+          if(error){ document.getElementById('msg-documentos').innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+          renderizarDeclaracoes(el);
+        });
+      })();
     }
   } else if(ESTADO.docTipo === 'declaracao_provisoria'){
     const alunoSel = ESTADO.alunos.find(a => a.id === ESTADO.docAlunoId);
@@ -8434,8 +8477,27 @@ function renderizarDeclaracoes(el){
     const btn = document.getElementById('btn-gerar-documento');
     btn.disabled = true; btn.textContent = 'Gerando…';
     msg.innerHTML = '';
+    let alteradosAgora = [];
+    if(ESTADO.docTipo === 'declaracao_frequencia'){
+      // Registra (quem/quando) cada mês cujo valor foi alterado em relação ao calculado e ao último valor já salvo.
+      const norm = (v) => String(v || '').trim().toLowerCase();
+      for(const campo of extra.querySelectorAll('.doc-freq-percentual')){
+        const v = campo.value.trim(); const calc = campo.dataset.calc;
+        if(!v || v === '____' || calc === undefined) continue;
+        const adj = (extra._ajustes || {})[`${campo.dataset.ano}-${campo.dataset.mes}`];
+        if(norm(v) !== norm(calc) && (!adj || norm(v) !== norm(adj.valor))){
+          const { error } = await supabase.rpc('salvar_ajuste_frequencia', { p_aluno: alunoId, p_ano: parseInt(campo.dataset.ano, 10), p_mes: parseInt(campo.dataset.mes, 10), p_valor: v, p_calculado: calc });
+          if(error){ msg.innerHTML = `<div class="msg-erro">Não foi possível registrar a alteração da frequência: ${esc(error.message)}. O documento não foi gerado.</div>`; btn.disabled = false; btn.textContent = 'Gerar documento'; return; }
+          alteradosAgora.push(MESES_EXTENSO[parseInt(campo.dataset.mes, 10) - 1]);
+        }
+      }
+    }
     await gerarDocumento(ESTADO.docTipo, aluno, { dataDoc, assinatura, meses, serieProvisoria });
     btn.disabled = false; btn.textContent = 'Gerar documento';
+    if(alteradosAgora.length){
+      renderizarDeclaracoes(el);
+      setTimeout(() => { const m2 = document.getElementById('msg-documentos'); if(m2) m2.innerHTML = `<div class="msg-ok">Alteração registrada em ${alteradosAgora.join(', ')}: nas próximas emissões o documento continua com esses valores (você pode desmarcar para usar os calculados). A frequência real do sistema não foi alterada.</div>`; }, 50);
+    }
   });
 }
 
