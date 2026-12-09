@@ -16897,6 +16897,7 @@ function renderizarRelatorios(el){
     { id:'fardamento', label:'Fardamento' },
     { id:'etiquetas', label:'Etiquetas' },
     { id:'lgpd', label:'Autorização LGPD' },
+    { id:'autorizacoes', label:'Autorizações' },
   ];
   const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subRelatorios===a.id?'ativa':''}" data-aba-rel="${a.id}">${a.label}</button>`).join('');
   el.innerHTML = `
@@ -16918,6 +16919,7 @@ function renderizarRelatorios(el){
   else if(ESTADO.subRelatorios === 'fardamento') renderizarRelFardamento(alvo);
   else if(ESTADO.subRelatorios === 'etiquetas') renderizarRelEtiquetas(alvo);
   else if(ESTADO.subRelatorios === 'lgpd') renderizarRelLGPD(alvo);
+  else if(ESTADO.subRelatorios === 'autorizacoes') renderizarRelAutorizacoes(alvo);
   else renderizarRelListaPresenca(alvo);
 }
 
@@ -17362,6 +17364,211 @@ async function imprimirAutorizacoesLGPD(idsTurmas, opc){
     .lin .rot{ white-space:nowrap; margin-right:5px; }
     .lin .val{ flex:1; border-bottom:0.3mm solid #000; font-weight:700; min-height:19px; padding:0 3px; text-transform:uppercase; font-size:14px; white-space:nowrap; overflow:hidden; }
     .lin .dt{ font-weight:700; letter-spacing:.2px; }
+  </style></head><body>${corpo}
+  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 400); };<\/script></body></html>`);
+  janela.document.close();
+  janela.focus();
+}
+
+// ---------------------------------------------------------------
+// RELATÓRIO: AUTORIZAÇÕES (evento digitado + responsável + turma/estudante)
+// ---------------------------------------------------------------
+function autorizacaoEstado(){
+  if(!ESTADO.autoriz) ESTADO.autoriz = {
+    evento: 'Formatura do PROERD', data: '2026-12-10', hIni: '08:00', hFim: '11:00',
+    local: 'Centro Espírita Seara de Deus', endereco: 'Rua Walfrido Lins de Moraes, 289 - Janga, Paulista/PE',
+    saida: '07:30', concentracao: 'Escola Municipal Jaime Gonçalves Bold', obs: '',
+    modo: 'turma', turmas: [], alunos: [], busca: '', responsavel: 'principal',
+  };
+  return ESTADO.autoriz;
+}
+function autFmtHora(h){ // "07:30" -> "7h30" ; "08:00" -> "8h"
+  const m = /^(\d{1,2}):(\d{2})/.exec(h || ''); if(!m) return '';
+  return String(parseInt(m[1], 10)) + 'h' + (m[2] === '00' ? '' : m[2]);
+}
+function autFmtData(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if(!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return `${m[3]}/${m[2]}/${m[1]} (${d.toLocaleDateString('pt-BR', { weekday: 'long' })})`;
+}
+
+function renderizarRelAutorizacoes(el){
+  const A = autorizacaoEstado();
+  const turmas = turmasAnoAtual().slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
+  A.turmas = A.turmas.filter(id => turmas.some(t => t.id === id));
+  const ativos = turmas.flatMap(t => alunosFardamentoDaTurma(t.id).map(a => ({ a, t })));
+  const idsAtivos = new Set(ativos.map(x => x.a.id));
+  A.alunos = A.alunos.filter(id => idsAtivos.has(id));
+  const marcadasT = new Set(A.turmas), marcadosA = new Set(A.alunos);
+  const qtd = A.modo === 'turma' ? turmas.filter(t => marcadasT.has(t.id)).reduce((n, t) => n + alunosFardamentoDaTurma(t.id).length, 0) : A.alunos.length;
+  const termo = A.busca.trim().toLowerCase();
+  const listaAlunos = ativos.filter(x => !termo || x.a.nome.toLowerCase().includes(termo) || x.t.nome.toLowerCase().includes(termo));
+  const caixa = (marcada) => `display:flex;align-items:center;gap:8px;font-size:13.5px;padding:6px 10px;border:1px solid var(--borda);border-radius:8px;cursor:pointer;background:${marcada ? 'var(--areia-escura)' : 'transparent'};`;
+  el.innerHTML = `
+    <div class="painel" style="margin-bottom:14px;">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Evento</b></div>
+      <div style="padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 14px;">
+        <div class="campo" style="margin:0;grid-column:1/-1;"><label>Nome do evento</label><input type="text" id="aut-evento" value="${esc(A.evento)}" placeholder="Ex.: Formatura do PROERD" /></div>
+        <div class="campo" style="margin:0;"><label>Data</label><input type="date" id="aut-data" value="${esc(A.data)}" /></div>
+        <div class="campo" style="margin:0;"><label>Horário — início</label><input type="time" id="aut-hini" value="${esc(A.hIni)}" /></div>
+        <div class="campo" style="margin:0;"><label>Horário — término</label><input type="time" id="aut-hfim" value="${esc(A.hFim)}" /></div>
+        <div class="campo" style="margin:0;"><label>Local do evento</label><input type="text" id="aut-local" value="${esc(A.local)}" /></div>
+        <div class="campo" style="margin:0;grid-column:span 2;"><label>Endereço</label><input type="text" id="aut-endereco" value="${esc(A.endereco)}" /></div>
+        <div class="campo" style="margin:0;"><label>Saída do transporte (deixe vazio se não houver)</label><input type="time" id="aut-saida" value="${esc(A.saida)}" /></div>
+        <div class="campo" style="margin:0;"><label>Local de concentração / embarque</label><input type="text" id="aut-concentracao" value="${esc(A.concentracao)}" /></div>
+        <div class="campo" style="margin:0;grid-column:1/-1;"><label>Observações / recomendações (opcional)</label><textarea id="aut-obs" rows="2" placeholder="Ex.: Recomendamos o uso do fardamento e trazer uma garrafa com água.">${esc(A.obs)}</textarea></div>
+      </div>
+    </div>
+    <div class="painel">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Quem vai receber a autorização</b></div>
+      <div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13.5px;">
+          <label style="display:flex;align-items:center;gap:6px;"><input type="radio" name="aut-modo" value="turma" ${A.modo==='turma'?'checked':''} style="width:auto;" /> Por turma</label>
+          <label style="display:flex;align-items:center;gap:6px;"><input type="radio" name="aut-modo" value="aluno" ${A.modo==='aluno'?'checked':''} style="width:auto;" /> Por estudante</label>
+        </div>
+        ${A.modo === 'turma' ? `
+        <div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+            <b style="font-size:13.5px;">Selecione as turmas</b>
+            <button class="botao secundario pequeno" id="aut-todas" style="width:auto;">Selecionar todas</button>
+            <button class="botao secundario pequeno" id="aut-nenhuma" style="width:auto;">Limpar</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;">
+            ${turmas.map(t => `<label style="${caixa(marcadasT.has(t.id))}"><input type="checkbox" data-aut-turma="${t.id}" ${marcadasT.has(t.id)?'checked':''} style="width:auto;margin:0;" /> ${esc(t.nome)} · ${esc(t.turno)} <span style="color:var(--texto-suave);font-size:12px;">(${alunosFardamentoDaTurma(t.id).length})</span></label>`).join('')}
+          </div>
+        </div>` : `
+        <div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+            <b style="font-size:13.5px;">Selecione os estudantes</b>
+            <input type="text" id="aut-busca" value="${esc(A.busca)}" placeholder="Buscar por nome ou turma" style="max-width:260px;" />
+            <button class="botao secundario pequeno" id="aut-marcar-lista" style="width:auto;">Marcar os listados</button>
+            <button class="botao secundario pequeno" id="aut-limpar-alunos" style="width:auto;">Limpar seleção</button>
+          </div>
+          <div style="max-height:300px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;">
+            ${listaAlunos.slice(0, 400).map(({ a, t }) => `<label style="${caixa(marcadosA.has(a.id))}"><input type="checkbox" data-aut-aluno="${a.id}" ${marcadosA.has(a.id)?'checked':''} style="width:auto;margin:0;" /> <span>${esc(a.nome)} <span style="color:var(--texto-suave);font-size:12px;">· ${esc(t.nome)}</span></span></label>`).join('') || '<span style="font-size:13px;color:var(--texto-suave);">Nenhum estudante encontrado.</span>'}
+          </div>
+        </div>`}
+        <div class="campo" style="margin:0;max-width:420px;"><label>Responsável</label>
+          <select id="aut-resp">
+            <option value="principal" ${A.responsavel==='principal'?'selected':''}>Preencher com o nome do responsável principal (do cadastro)</option>
+            <option value="branco" ${A.responsavel==='branco'?'selected':''}>Deixar em branco para o responsável escrever</option>
+          </select></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="botao terracota pequeno" id="btn-aut-gerar" style="width:auto;" ${qtd?'':'disabled'}>🖨️ Gerar autorizações (${qtd})</button>
+          <button class="botao secundario pequeno" id="btn-aut-branco" style="width:auto;">🖨️ Folha em branco (2 autorizações)</button>
+        </div>
+        <p style="font-size:12.5px;color:var(--texto-suave);margin:0;">Sai em A4 com <b>2 autorizações por folha</b>, em ordem alfabética dentro de cada turma, com o nome e a turma do estudante já preenchidos. Local, data e assinatura do responsável ficam para preencher à mão. A frase da autorização monta-se com o que você digitar acima; campos vazios (por exemplo, sem transporte) não aparecem.</p>
+      </div>
+    </div>`;
+  const ler = () => {
+    A.evento = document.getElementById('aut-evento').value; A.data = document.getElementById('aut-data').value;
+    A.hIni = document.getElementById('aut-hini').value; A.hFim = document.getElementById('aut-hfim').value;
+    A.local = document.getElementById('aut-local').value; A.endereco = document.getElementById('aut-endereco').value;
+    A.saida = document.getElementById('aut-saida').value; A.concentracao = document.getElementById('aut-concentracao').value;
+    A.obs = document.getElementById('aut-obs').value; A.responsavel = document.getElementById('aut-resp').value;
+  };
+  ['aut-evento','aut-data','aut-hini','aut-hfim','aut-local','aut-endereco','aut-saida','aut-concentracao','aut-obs','aut-resp'].forEach(id => document.getElementById(id).addEventListener('input', ler));
+  el.querySelectorAll('[name="aut-modo"]').forEach(r => r.addEventListener('change', () => { ler(); A.modo = r.value; renderizarRelAutorizacoes(el); }));
+  el.querySelectorAll('[data-aut-turma]').forEach(c => c.addEventListener('change', () => {
+    ler(); const id = c.dataset.autTurma;
+    A.turmas = c.checked ? [...new Set([...A.turmas, id])] : A.turmas.filter(x => x !== id); renderizarRelAutorizacoes(el);
+  }));
+  document.getElementById('aut-todas')?.addEventListener('click', () => { ler(); A.turmas = turmas.map(t => t.id); renderizarRelAutorizacoes(el); });
+  document.getElementById('aut-nenhuma')?.addEventListener('click', () => { ler(); A.turmas = []; renderizarRelAutorizacoes(el); });
+  el.querySelectorAll('[data-aut-aluno]').forEach(c => c.addEventListener('change', () => {
+    ler(); const id = c.dataset.autAluno;
+    A.alunos = c.checked ? [...new Set([...A.alunos, id])] : A.alunos.filter(x => x !== id); renderizarRelAutorizacoes(el);
+  }));
+  const busca = document.getElementById('aut-busca');
+  if(busca){
+    busca.addEventListener('change', () => { ler(); A.busca = busca.value; renderizarRelAutorizacoes(el); });
+    busca.addEventListener('keydown', (e) => { if(e.key === 'Enter'){ ler(); A.busca = busca.value; renderizarRelAutorizacoes(el); } });
+  }
+  document.getElementById('aut-marcar-lista')?.addEventListener('click', () => { ler(); A.alunos = [...new Set([...A.alunos, ...listaAlunos.map(x => x.a.id)])]; renderizarRelAutorizacoes(el); });
+  document.getElementById('aut-limpar-alunos')?.addEventListener('click', () => { ler(); A.alunos = []; renderizarRelAutorizacoes(el); });
+  document.getElementById('btn-aut-gerar').addEventListener('click', () => { ler(); imprimirAutorizacoesEvento(A, false); });
+  document.getElementById('btn-aut-branco').addEventListener('click', () => { ler(); imprimirAutorizacoesEvento(A, true); });
+}
+
+async function imprimirAutorizacoesEvento(A, emBranco){
+  const janela = window.open('', '_blank'); // abre antes das consultas, para o navegador não bloquear
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  janela.document.write('<p style="font-family:Arial;padding:20px;">Preparando as autorizações…</p>');
+  let itens = [];
+  if(emBranco){
+    itens = [{}, {}];
+  } else {
+    const turmas = turmasAnoAtual().slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
+    let alunos = [];
+    if(A.modo === 'turma') alunos = turmas.filter(t => A.turmas.includes(t.id)).flatMap(t => alunosFardamentoDaTurma(t.id).map(a => ({ a, t })));
+    else alunos = turmas.flatMap(t => alunosFardamentoDaTurma(t.id).map(a => ({ a, t }))).filter(x => A.alunos.includes(x.a.id));
+    if(!alunos.length){ janela.close(); return; }
+    const respPorAluno = {};
+    if(A.responsavel === 'principal'){
+      try{
+        for(let i = 0; i < alunos.length; i += 120){
+          const ids = alunos.slice(i, i + 120).map(x => x.a.id);
+          const { data: vincs, error } = await supabase.from('aluno_responsavel').select('aluno_id, principal, responsaveis(nome)').in('aluno_id', ids);
+          if(error) throw error;
+          (vincs || []).forEach(v => { (respPorAluno[v.aluno_id] = respPorAluno[v.aluno_id] || []).push(v); });
+        }
+      } catch(err){ janela.close(); alert('Não foi possível carregar os responsáveis: ' + (err.message || err)); return; }
+    }
+    itens = alunos.map(({ a, t }) => {
+      const lista = (respPorAluno[a.id] || []).filter(v => v.responsaveis && v.responsaveis.nome).sort((x, y) => (y.principal ? 1 : 0) - (x.principal ? 1 : 0));
+      return { nome: a.nome, turma: t.nome, resp: lista.length ? lista[0].responsaveis.nome : '' };
+    });
+  }
+  const campo = (valor, largura, semQuebra) => valor ? `<b class="pre"${semQuebra ? ' style="white-space:nowrap;"' : ''}>${esc(valor)}</b>` : `<span class="em-branco" style="min-width:${largura}mm;"></span>`;
+  const evento = (A.evento || '').trim();
+  const dataTxt = autFmtData(A.data);
+  const hIni = autFmtHora(A.hIni), hFim = autFmtHora(A.hFim), saida = autFmtHora(A.saida);
+  const via = (x) => {
+    let t = `Eu, ${campo(x.resp, 62)} autorizo a(o) estudante ${campo(x.nome, 70)} da turma ${campo(x.turma, 30, true)}, a participar do evento ${evento ? `<b>${esc(evento)}</b>` : '<span class="em-branco" style="min-width:60mm;"></span>'}`;
+    if(dataTxt) t += `, no dia <b>${esc(dataTxt)}</b>`;
+    t += '.';
+    if(hIni && hFim) t += ` O horário será das <b>${hIni}</b> às <b>${hFim}</b>.`; else if(hIni) t += ` O evento começará às <b>${hIni}</b>.`;
+    if(saida) t += ` O transporte sairá ${(A.concentracao || '').trim() ? `de <b>${esc(A.concentracao.trim())}</b> ` : ''}às <b>${saida}</b>.`;
+    let t2 = '';
+    if((A.local || '').trim()) t2 = `O evento será realizado no(a) <b>${esc(A.local.trim())}</b>${(A.endereco || '').trim() ? `, localizado(a) na ${esc(A.endereco.trim())}` : ''}.`;
+    else if((A.endereco || '').trim()) t2 = `O evento será realizado na ${esc(A.endereco.trim())}.`;
+    return `<div class="via">
+      <img class="logo" src="${LOGO_PREFEITURA_URL}" alt="Prefeitura do Paulista" />
+      <div class="org">PREFEITURA DO MUNICÍPIO DO PAULISTA<br/>SECRETARIA DE EDUCAÇÃO</div>
+      <div class="esc">Escola Municipal Jaime Gonçalves Bold</div>
+      <div class="titulo">AUTORIZAÇÃO DE PARTICIPAÇÃO</div>
+      <p class="texto">${t}</p>
+      ${t2 ? `<p class="texto">${t2}</p>` : ''}
+      ${(A.obs || '').trim() ? `<p class="texto">${esc(A.obs.trim()).replace(/\n/g, '<br/>')}</p>` : ''}
+      <div class="rodape">
+        <div class="data">Paulista, ______ de ___________ ${new Date().getFullYear()}.</div>
+        <div class="ass"><div class="linha"></div>Assinatura do responsável</div>
+      </div>
+    </div>`;
+  };
+  const paginas = [];
+  for(let i = 0; i < itens.length; i += 2) paginas.push(itens.slice(i, i + 2));
+  const corpo = paginas.map(pg => `<div class="pagina">${pg.map(via).join('')}</div>`).join('');
+  janela.document.open();
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Autorizações — ${esc(evento || 'evento')}</title>
+  <style>
+    @page{ size:A4 portrait; margin:8mm; }
+    *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    body{ margin:0; font-family:Arial,Helvetica,sans-serif; color:#000; }
+    .pagina{ width:194mm; height:274mm; display:flex; flex-direction:column; justify-content:space-between; page-break-after:always; }
+    .pagina:last-of-type{ page-break-after:auto; }
+    .via{ height:134mm; border:0.3mm solid #000; padding:6mm 9mm 6mm; display:flex; flex-direction:column; text-align:center; }
+    .logo{ height:17mm; width:auto; margin:0 auto 2mm; display:block; }
+    .org{ font-size:12.5px; font-weight:700; line-height:1.25; }
+    .esc{ font-size:15.5px; font-weight:800; margin:3.5mm 0 3mm; }
+    .titulo{ font-size:14.5px; font-weight:800; margin:0 0 4.5mm; }
+    .texto{ font-size:14px; line-height:1.7; text-align:justify; margin:0 0 2.5mm; }
+    .pre{ text-transform:uppercase; border-bottom:0.25mm solid #000; padding:0 1mm; }
+    .em-branco{ display:inline-block; border-bottom:0.3mm solid #000; height:4.2mm; vertical-align:bottom; }
+    .rodape{ margin-top:auto; }
+    .data{ text-align:right; font-size:13.5px; margin-bottom:12mm; }
+    .ass{ width:80mm; margin:0 auto; font-size:13px; }
+    .ass .linha{ border-top:0.3mm solid #000; margin-bottom:1mm; }
   </style></head><body>${corpo}
   <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 400); };<\/script></body></html>`);
   janela.document.close();
