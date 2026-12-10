@@ -8554,7 +8554,7 @@ function calcularSerieSeguinte(serieAtual){
   const m = serieAtual.match(/^(\d+)º\s*ANO/i);
   if(!m) return '';
   const n = parseInt(m[1], 10);
-  if(n === 9) return '1º ANO DO ENSINO MÉDIO';
+  if(n === 9) return '1º ANO do Ensino Médio';
   if(n < 9) return `${n+1}º ANO`;
   return '';
 }
