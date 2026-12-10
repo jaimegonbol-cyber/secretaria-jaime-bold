@@ -3626,6 +3626,7 @@ async function renderizarRenovacaoMatricula(el){
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='estudante'?'ativa':''}" data-renovacao-aba="estudante">Estudante</button>
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='turma'?'ativa':''}" data-renovacao-aba="turma">Turma</button>
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='vagas'?'ativa':''}" data-renovacao-aba="vagas">Vagas disponíveis</button>
+      <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='naorenovaram'?'ativa':''}" data-renovacao-aba="naorenovaram">Não renovaram</button>
     </div>
     <div id="conteudo-renovacao"></div>`;
 
@@ -3638,6 +3639,7 @@ async function renderizarRenovacaoMatricula(el){
 
   const alvo = document.getElementById('conteudo-renovacao');
   if(ESTADO.renovacaoSubaba === 'vagas') renderizarRenovacaoVagas(alvo, el, anoOrigem, anoDestino);
+  else if(ESTADO.renovacaoSubaba === 'naorenovaram') renderizarRenovacaoNaoRenovaram(alvo, anoOrigem, anoDestino, turmasOrigem);
   else if(ESTADO.renovacaoSubaba === 'turma') renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, turmasOrigem, turmasDestinoExistentes);
   else renderizarRenovacaoEstudante(alvo, el, anoOrigem, anoDestino, turmasOrigem);
 }
@@ -3942,6 +3944,102 @@ async function salvarRenovacoesVerificado(idsAlunos, anoDestino){
 function mensagemErroRenovacao(r){
   const detalhe = r.erro ? ` (${esc(r.erro.message || '')})` : '';
   return `<div class="msg-erro" style="margin:10px 14px;"><b>⚠️ ${r.faltaram.length} renovação(ões) NÃO foram salvas.</b>${detalhe}<br/>Se a mensagem falar de login/permissão, saia e entre no sistema novamente. Depois clique em "Renovar" outra vez nos estudantes que continuarem como Pendente.</div>`;
+}
+
+
+// ---------------------------------------------------------------
+// RENOVAÇÃO › NÃO RENOVARAM (lista por turma + quantidade por série + total, em 1 página)
+// ---------------------------------------------------------------
+async function renderizarRenovacaoNaoRenovaram(alvo, anoOrigem, anoDestino, turmasOrigem){
+  alvo.innerHTML = `<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
+  const { data: renovacoes, error } = await supabase.from('renovacoes_matricula').select('aluno_id').eq('ano_letivo_destino', anoDestino);
+  if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+  const renovou = new Set((renovacoes || []).map(r => r.aluno_id));
+  const turmas = turmasOrigem.map(t => {
+    const todos = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado');
+    const pend = todos.filter(a => !renovou.has(a.id)).map(a => a.nome).sort((x, y) => x.localeCompare(y, 'pt-BR'));
+    return { nome: t.nome, turno: t.turno, serie: extrairSerie(t.nome), total: todos.length, pend };
+  }).filter(t => t.total > 0);
+  const series = [];
+  turmas.forEach(t => {
+    let g = series.find(x => x.serie === t.serie);
+    if(!g){ g = { serie: t.serie, total: 0, naoRenovaram: 0 }; series.push(g); }
+    g.total += t.total; g.naoRenovaram += t.pend.length;
+  });
+  const totalGeral = series.reduce((n, g) => n + g.total, 0);
+  const totalNao = series.reduce((n, g) => n + g.naoRenovaram, 0);
+  const pct = (a, b) => b ? (a / b * 100).toFixed(1).replace('.', ',') + '%' : '—';
+
+  alvo.innerHTML = `
+    <div class="painel" style="margin-bottom:12px;">
+      <div style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--borda);">
+        <b>Estudantes que não renovaram a matrícula — ${anoOrigem} → ${anoDestino}</b>
+        <button class="botao terracota pequeno" id="btn-nao-renovaram-imprimir" style="width:auto;" ${totalNao ? '' : 'disabled'}>🖨️ Imprimir (1 página)</button>
+      </div>
+      <div style="padding:12px 14px;overflow:auto;">
+        <table style="border-collapse:collapse;font-size:13px;min-width:420px;">
+          <thead><tr style="text-align:left;"><th style="padding:5px 12px;">Série</th><th style="padding:5px 12px;">Matriculados</th><th style="padding:5px 12px;">Não renovaram</th><th style="padding:5px 12px;">%</th></tr></thead>
+          <tbody>${series.map(g => `<tr style="border-top:1px solid var(--borda);"><td style="padding:5px 12px;">${esc(g.serie)}</td><td style="padding:5px 12px;">${g.total}</td><td style="padding:5px 12px;"><b>${g.naoRenovaram}</b></td><td style="padding:5px 12px;">${pct(g.naoRenovaram, g.total)}</td></tr>`).join('')}
+          <tr style="border-top:2px solid var(--borda);font-weight:700;"><td style="padding:6px 12px;">TOTAL GERAL</td><td style="padding:6px 12px;">${totalGeral}</td><td style="padding:6px 12px;">${totalNao}</td><td style="padding:6px 12px;">${pct(totalNao, totalGeral)}</td></tr></tbody>
+        </table>
+        <p style="font-size:12px;color:var(--texto-suave);margin:8px 0 0;">Conta só estudantes com situação “matriculado”. O 9º ano não entra na renovação (segue para o Ensino Médio).</p>
+      </div>
+    </div>
+    ${turmas.map(t => `<div class="painel" style="margin-bottom:10px;">
+      <div style="padding:9px 14px;border-bottom:1px solid var(--borda);font-size:13.5px;"><b>${esc(t.nome)}</b> · ${esc(t.turno)} — <b>${t.pend.length}</b> de ${t.total} não renovaram</div>
+      <div style="padding:8px 14px;font-size:13px;">${t.pend.length ? `<ol style="margin:0;padding-left:22px;columns:2;column-gap:28px;">${t.pend.map(n => `<li>${esc(n)}</li>`).join('')}</ol>` : '<span style="color:#2E7D5B;">✅ Todos renovaram.</span>'}</div>
+    </div>`).join('') || '<p style="padding:16px;color:var(--texto-suave);">Nenhum estudante matriculado nas turmas deste ano.</p>'}`;
+
+  document.getElementById('btn-nao-renovaram-imprimir').addEventListener('click', () => {
+    const janela = window.open('', '_blank');
+    if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+    const comPend = turmas.filter(t => t.pend.length);
+    const blocos = comPend.map(t => `<div class="turma"><div class="tt">${esc(t.nome)} · ${esc(t.turno)} <span>(${t.pend.length} de ${t.total})</span></div><ol>${t.pend.map(n => `<li>${esc(n)}</li>`).join('')}</ol></div>`).join('');
+    janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Não renovaram a matrícula ${anoDestino}</title>
+    <style>
+      @page{ size:A4 portrait; margin:8mm; }
+      *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      html,body{ margin:0; }
+      body{ font-family:Arial,Helvetica,sans-serif; color:#000; }
+      #pag{ width:194mm; }
+      .cab{ text-align:center; line-height:1.25; }
+      .cab img{ height:13mm; display:block; margin:0 auto 1mm; }
+      .cab .o{ font-size:10px; font-weight:700; }
+      .cab .e{ font-size:12px; font-weight:800; }
+      .cab .t{ font-size:13px; font-weight:800; margin:2mm 0 1.5mm; }
+      table.res{ border-collapse:collapse; width:100%; font-size:10px; margin-bottom:2.5mm; }
+      table.res th, table.res td{ border:0.25mm solid #000; padding:0.6mm 2mm; text-align:center; }
+      table.res td:first-child, table.res th:first-child{ text-align:left; }
+      table.res tr.tot td{ font-weight:800; background:#e6e6e6; }
+      .cols{ column-count:3; column-gap:4mm; font-size:var(--fs,8.5px); line-height:1.22; }
+      .turma{ break-inside:avoid-column; margin-bottom:1.6mm; }
+      .tt{ font-weight:800; border-bottom:0.25mm solid #000; margin-bottom:0.5mm; }
+      .tt span{ font-weight:400; }
+      ol{ margin:0; padding-left:5mm; }
+      li{ margin:0; }
+    </style></head><body><div id="pag">
+      <div class="cab"><img src="${LOGO_PREFEITURA_URL}" alt="" />
+        <div class="o">PREFEITURA DO MUNICÍPIO DO PAULISTA · SECRETARIA DE EDUCAÇÃO</div>
+        <div class="e">Escola Municipal Jaime Gonçalves Bold</div>
+        <div class="t">ESTUDANTES QUE NÃO RENOVARAM A MATRÍCULA — ${anoOrigem} → ${anoDestino}</div></div>
+      <table class="res"><thead><tr><th>Série</th><th>Matriculados</th><th>Não renovaram</th><th>%</th></tr></thead><tbody>
+        ${series.map(g => `<tr><td>${esc(g.serie)}</td><td>${g.total}</td><td>${g.naoRenovaram}</td><td>${pct(g.naoRenovaram, g.total)}</td></tr>`).join('')}
+        <tr class="tot"><td>TOTAL GERAL</td><td>${totalGeral}</td><td>${totalNao}</td><td>${pct(totalNao, totalGeral)}</td></tr></tbody></table>
+      <div class="cols" id="cols">${blocos}</div>
+      <div style="font-size:8px;margin-top:2mm;">Emitido em ${esc(formatarDataBR(hojeISO()))}. Considera estudantes com situação “matriculado”; o 9º ano não entra na renovação.</div>
+    </div>
+    <script>
+      window.onload = function(){
+        var pag = document.getElementById('pag'), cols = document.getElementById('cols');
+        var max = 281 * 96 / 25.4; // altura útil A4 (297mm - 16mm) em px
+        var fs = 11;
+        document.documentElement.style.setProperty('--fs', fs + 'px');
+        while(pag.scrollHeight > max && fs > 4.5){ fs -= 0.25; document.documentElement.style.setProperty('--fs', fs + 'px'); if(fs < 7.5) cols.style.columnCount = 4; }
+        setTimeout(function(){ window.print(); }, 300);
+      };
+    <\/script></body></html>`);
+    janela.document.close(); janela.focus();
+  });
 }
 
 async function renderizarRenovacaoEstudante(alvo, el, anoOrigem, anoDestino, turmasOrigem){
