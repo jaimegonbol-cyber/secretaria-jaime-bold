@@ -8439,18 +8439,26 @@ function renderizarDeclaracoes(el){
     const alunoSel = ESTADO.alunos.find(a => a.id === ESTADO.docAlunoId);
     const turmaSel = alunoSel ? ESTADO.turmas.find(t => t.id === alunoSel.turma_id) : null;
     const serieAtual = turmaSel ? extrairSerie(turmaSel.nome) : '';
-    const serieSeguinte = serieAtual ? calcularSerieSeguinte(serieAtual) : '';
+    let serieSeguinte = serieAtual ? calcularSerieSeguinte(serieAtual) : '';
+    if(!serieSeguinte && /^GRUPO\s+V\b/i.test(serieAtual)) serieSeguinte = '1º ANO';
+    const rotuloSerie = (sr) => /ENSINO MÉDIO/i.test(sr) ? sr.replace(/ENSINO MÉDIO/i, 'Ensino Médio') : (/^GRUPO/i.test(sr) ? `${sr} da Educação Infantil` : `${sr} do Ensino Fundamental`);
     if(!serieAtual){
-      extra.innerHTML = `<p style="color:var(--texto-suave);font-size:13px;margin-top:6px;">Selecione um estudante com turma cadastrada para escolher a série.</p>`;
-    } else {
       extra.innerHTML = `
-        <div class="campo" style="max-width:420px;margin-top:4px;">
-          <label>Série pretendida</label>
+        <div class="campo" style="max-width:520px;margin-top:4px;">
+          <label>Direito à matrícula no</label>
+          <select id="doc-serie-provisoria" disabled><option>Selecione o estudante para escolher: mesmo ano ou ano seguinte</option></select>
+        </div>`;
+    } else {
+      const guardada = ESTADO.docSerieProvisoria && ESTADO.docSerieProvisoria.aluno === ESTADO.docAlunoId ? ESTADO.docSerieProvisoria.valor : serieAtual;
+      extra.innerHTML = `
+        <div class="campo" style="max-width:520px;margin-top:4px;">
+          <label>Direito à matrícula no</label>
           <select id="doc-serie-provisoria">
-            <option value="${esc(serieAtual)}">${esc(serieAtual)} (série atual)</option>
-            ${serieSeguinte ? `<option value="${esc(serieSeguinte)}">${esc(serieSeguinte)} (série seguinte)</option>` : ''}
+            <option value="${esc(serieAtual)}" ${guardada === serieAtual ? 'selected' : ''}>Mesmo ano: ${esc(rotuloSerie(serieAtual))}</option>
+            ${serieSeguinte ? `<option value="${esc(serieSeguinte)}" ${guardada === serieSeguinte ? 'selected' : ''}>Ano seguinte: ${esc(rotuloSerie(serieSeguinte))}</option>` : ''}
           </select>
         </div>`;
+      document.getElementById('doc-serie-provisoria').addEventListener('change', e => { ESTADO.docSerieProvisoria = { aluno: ESTADO.docAlunoId, valor: e.target.value }; });
     }
   } else {
     extra.innerHTML = '';
@@ -10391,7 +10399,10 @@ async function gerarDocumento(tipo, aluno, extras){
   const ensino = turma?.ensino || '';
   const nomeTurma = turma?.nome || '';
   const serieTexto = extras.serieProvisoria || extrairSerie(nomeTurma);
-  const ensinoTexto = serieTexto.toUpperCase().includes('ENSINO MÉDIO') ? '' : (ensino ? ` do <b>${esc(ensino)}</b>` : '');
+  const ensinoDaSerie = extras.serieProvisoria
+    ? (/ENSINO MÉDIO/i.test(serieTexto) ? '' : (/^GRUPO/i.test(serieTexto) ? 'Educação Infantil' : 'Ensino Fundamental'))
+    : ensino;
+  const ensinoTexto = serieTexto.toUpperCase().includes('ENSINO MÉDIO') ? '' : (ensinoDaSerie ? ` do <b>${esc(ensinoDaSerie)}</b>` : '');
 
   const assinaturaHtml = extras.assinatura === 'vice'
     ? `<p style="margin:0;line-height:1.35;">Lívio Charlles Rembrandt de Santana</p><p style="margin:0;line-height:1.35;">Vice-Gestor Escolar</p><p style="margin:0;line-height:1.35;">Matrícula: 11.509</p>`
