@@ -15665,7 +15665,7 @@ function renderizarRelListaPresenca(el){
 function renderizarRelConselhoClasse(el){
   el.innerHTML = `
     <div class="painel">
-      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Lista do Conselho de Classe</b><p style="font-size:12.5px;color:var(--texto-suave);margin:2px 0 0;">Uma lista por reunião (Manhã ou Tarde), com todos os professores participantes daquele turno — não é por turma.</p></div>
+      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Ata do Conselho de Classe</b><p style="font-size:12.5px;color:var(--texto-suave);margin:2px 0 0;">Uma ata por reunião (Manhã ou Tarde), com os professores participantes daquele turno — não é por turma. Só professores podem ser selecionados.</p></div>
       <div style="padding:14px 16px;">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
           <div class="campo" style="margin:0;max-width:150px;"><label>Bimestre</label>
@@ -15682,7 +15682,7 @@ function renderizarRelConselhoClasse(el){
             <label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:12.5px;cursor:pointer;"><input type="checkbox" id="chk-todos-professores-ata" style="width:14px;height:14px;" /> Selecionar todos</label>
           </label>
           <div id="ata-conselho-professores" style="max-height:260px;overflow-y:auto;border:1px solid var(--borda);border-radius:8px;padding:8px;">
-            ${ESTADO.funcionarios.filter(f=>f.ativo!==false).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f => `
+            ${ESTADO.funcionarios.filter(f=>f.ativo!==false && /^professor/i.test(String(f.funcao||'').trim())).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f => `
               <label style="display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer;font-size:13px;">
                 <input type="checkbox" class="chk-professor-ata" data-id="${f.id}" data-nome="${esc(f.nome)}" style="width:14px;height:14px;" />
                 ${esc(f.nome)} <span style="color:var(--texto-suave);">· ${esc(f.funcao||'')}</span>
@@ -15691,7 +15691,7 @@ function renderizarRelConselhoClasse(el){
         </div>
         <div class="campo"><label>Pauta / Deliberações (opcional)</label><textarea id="ata-conselho-deliberacoes" rows="3" style="width:100%;padding:7px 8px;border:1px solid var(--borda);border-radius:6px;font-size:13px;font-family:inherit;" placeholder="Ex: Discutidos os casos de recuperação e encaminhamentos pedagógicos do bimestre."></textarea></div>
         <div id="msg-ata-conselho"></div>
-        <button class="botao terracota" id="btn-ata-conselho" style="margin-top:10px;width:auto;">🖨️ Salvar e gerar Lista</button>
+        <button class="botao terracota" id="btn-ata-conselho" style="margin-top:10px;width:auto;">🖨️ Salvar e gerar Ata</button>
       </div>
     </div>`;
   document.getElementById('chk-todos-professores-ata').addEventListener('change', (e) => {
@@ -15744,7 +15744,7 @@ async function salvarEGerarAtaConselhoClasse(el){
     bimestre, ano_letivo: anoLetivo, turno, data_reuniao: dataReuniao,
     professores_participantes: professores, deliberacoes: deliberacoes || null, criado_por: ESTADO.perfil.id,
   }).select().single();
-  btn.disabled = false; btn.textContent = '🖨️ Salvar e gerar Lista';
+  btn.disabled = false; btn.textContent = '🖨️ Salvar e gerar Ata';
   if(error){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
   msg.innerHTML = '';
   imprimirAtaConselhoClasse(registro);
@@ -15760,7 +15760,7 @@ function imprimirAtaConselhoClasse(ata){
   const janela = window.open('', '_blank');
   janela.document.write(`
     <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" />
-    <title>Lista do Conselho de Classe - ${rotuloTurno} - ${dataReuniaoBR}</title>
+    <title>Ata do Conselho de Classe - ${rotuloTurno} - ${dataReuniaoBR}</title>
     <style>
       @page{ size: A4; margin: 12mm; }
       *{ box-sizing:border-box; }
@@ -17097,7 +17097,7 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
 function renderizarRelatorios(el){
   const abas = [
     { id:'presenca', label:'Lista de Presença' },
-    { id:'conselho', label:'Conselho de Classe' },
+    { id:'conselho', label:'Ata do Conselho de Classe' },
     { id:'boletim', label:'Boletins' },
     { id:'freq-branco', label:'Frequência em branco' },
     { id:'pasta', label:'Pasta de Estudante' },
