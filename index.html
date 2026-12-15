@@ -3664,6 +3664,7 @@ function calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos, renovados
     const s = vagasSerieDe(t.nome);
     if(!(s in VAGAS_PROXIMA)){ semSerie++; return; }
     const res = resultado[a.id];
+    if(res === 'desistente') return;                // desistente não ocupa vaga no próximo ano
     let destino, tipo;
     if(res === 'retido'){ destino = s; tipo = 'retidos'; }
     else if(res !== 'aprovado' && res !== 'aprovado_conselho' && contarPossiveis && preMarcados.has(a.id)){ destino = s; tipo = 'possiveis'; }
@@ -3718,7 +3719,7 @@ async function renderizarRenovacaoVagas(alvo, el, anoOrigem, anoDestino){
   const contarPossiveis = ESTADO.vagasContarPossiveis !== false;
   const { linhas, totais } = calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos: ESTADO.alunos, renovados, resultado, preMarcados, contarPossiveis });
   const nRetidosFinais = Object.values(resultado).filter(r => r === 'retido').length;
-  const nPre = [...preMarcados].filter(id => resultado[id] !== 'aprovado' && resultado[id] !== 'aprovado_conselho' && resultado[id] !== 'retido').length;
+  const nPre = [...preMarcados].filter(id => resultado[id] !== 'aprovado' && resultado[id] !== 'aprovado_conselho' && resultado[id] !== 'retido' && resultado[id] !== 'desistente').length;
   ESTADO.vagasCache = { linhas, totais, anoOrigem, anoDestino, contarPossiveis, nPre, nRetidosFinais };
 
   const cor = (v) => v < 0 ? '#B4432E' : v === 0 ? '#8A5A00' : '#1F6B3A';
@@ -3955,8 +3956,10 @@ async function renderizarRenovacaoNaoRenovaram(alvo, anoOrigem, anoDestino, turm
   const { data: renovacoes, error } = await supabase.from('renovacoes_matricula').select('aluno_id').eq('ano_letivo_destino', anoDestino);
   if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
   const renovou = new Set((renovacoes || []).map(r => r.aluno_id));
+  const { data: resDes } = await supabase.from('conselho_classe').select('aluno_id').eq('ano_letivo', anoOrigem).eq('bimestre', 4).eq('resultado', 'desistente').in('turma_id', turmasOrigem.map(t => t.id));
+  const desistentes = new Set((resDes || []).map(r => r.aluno_id));
   const turmas = turmasOrigem.map(t => {
-    const todos = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado');
+    const todos = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado' && !desistentes.has(a.id));
     const pend = todos.filter(a => !renovou.has(a.id)).map(a => a.nome).sort((x, y) => x.localeCompare(y, 'pt-BR'));
     return { nome: t.nome, turno: t.turno, serie: extrairSerie(t.nome), total: todos.length, pend };
   }).filter(t => t.total > 0);
@@ -3982,7 +3985,7 @@ async function renderizarRenovacaoNaoRenovaram(alvo, anoOrigem, anoDestino, turm
           <tbody>${series.map(g => `<tr style="border-top:1px solid var(--borda);"><td style="padding:5px 12px;">${esc(g.serie)}</td><td style="padding:5px 12px;">${g.total}</td><td style="padding:5px 12px;"><b>${g.naoRenovaram}</b></td><td style="padding:5px 12px;">${pct(g.naoRenovaram, g.total)}</td></tr>`).join('')}
           <tr style="border-top:2px solid var(--borda);font-weight:700;"><td style="padding:6px 12px;">TOTAL GERAL</td><td style="padding:6px 12px;">${totalGeral}</td><td style="padding:6px 12px;">${totalNao}</td><td style="padding:6px 12px;">${pct(totalNao, totalGeral)}</td></tr></tbody>
         </table>
-        <p style="font-size:12px;color:var(--texto-suave);margin:8px 0 0;">Conta só estudantes com situação “matriculado”. O 9º ano não entra na renovação (segue para o Ensino Médio).</p>
+        <p style="font-size:12px;color:var(--texto-suave);margin:8px 0 0;">Conta só estudantes com situação “matriculado”, sem os marcados como <b>Desistente</b> no Conselho de Classe (${desistentes.size}). O 9º ano não entra na renovação (segue para o Ensino Médio).</p>
       </div>
     </div>
     ${turmas.map(t => `<div class="painel" style="margin-bottom:10px;">
@@ -4026,7 +4029,7 @@ async function renderizarRenovacaoNaoRenovaram(alvo, anoOrigem, anoDestino, turm
         ${series.map(g => `<tr><td>${esc(g.serie)}</td><td>${g.total}</td><td>${g.naoRenovaram}</td><td>${pct(g.naoRenovaram, g.total)}</td></tr>`).join('')}
         <tr class="tot"><td>TOTAL GERAL</td><td>${totalGeral}</td><td>${totalNao}</td><td>${pct(totalNao, totalGeral)}</td></tr></tbody></table>
       <div class="cols" id="cols">${blocos}</div>
-      <div style="font-size:8px;margin-top:2mm;">Emitido em ${esc(formatarDataBR(hojeISO()))}. Considera estudantes com situação “matriculado”; o 9º ano não entra na renovação.</div>
+      <div style="font-size:8px;margin-top:2mm;">Emitido em ${esc(formatarDataBR(hojeISO()))}. Considera estudantes com situação “matriculado”, sem os desistentes do Conselho de Classe; o 9º ano não entra na renovação.</div>
     </div>
     <script>
       window.onload = function(){
@@ -4088,6 +4091,8 @@ async function renderizarRenovacaoEstudante(alvo, el, anoOrigem, anoDestino, tur
     const resultado = resultadoPorAluno[a.id];
     const etiquetaResultado = resultado === 'retido'
       ? ' <span style="font-size:10.5px;color:#B4432E;font-weight:700;">🔴 Reprovado(a)</span>'
+      : resultado === 'desistente'
+        ? ' <span style="font-size:10.5px;color:#5B6470;font-weight:700;">⚪ Desistente</span>'
       : resultado === 'aprovado_conselho'
         ? ' <span style="font-size:10.5px;color:#8A5A00;font-weight:700;">🟡 Aprovado(a) p/ conselho</span>'
       : resultado === 'aprovado'
@@ -4290,6 +4295,8 @@ async function carregarListaEnturmacao(alvo, el, anoOrigem, anoDestino, turmasOr
             const resultado = resultadoPorAluno[a.id] || null;
             const etiquetaResultado = resultado === 'retido'
               ? '<span style="font-size:11px;color:#B4432E;font-weight:600;">🔴 Reprovado(a) — só pode ir pra mesma série</span>'
+              : resultado === 'desistente'
+                ? '<span style="font-size:11px;color:#5B6470;font-weight:600;">⚪ Desistente</span>'
               : resultado === 'aprovado_conselho'
                 ? '<span style="font-size:11px;color:#8A5A00;font-weight:600;">🟡 Aprovado(a) p/ conselho</span>'
               : resultado === 'aprovado'
@@ -15438,17 +15445,17 @@ async function carregarListaConselhoClasse(el){
     btn.addEventListener('click', () => abrirModalObservacaoConselho(btn.closest('[data-linha-conselho]')));
   });
 
-  // Selecionar todos: preserva quem já está "Aprovado p/ conselho" (só coordenação/administração mudam isso)
+  // Selecionar todos: preserva quem já está "Aprovado p/ conselho" (só coordenação/administração mudam isso) ou "Desistente"
   const marcarTodosResultado = (valor) => {
     let alterados = 0, preservados = 0;
     alvo.querySelectorAll('[data-linha-conselho]').forEach(linha => {
       const atual = linha.querySelector('.radio-resultado-conselho:checked');
-      if(atual && atual.value === 'aprovado_conselho'){ preservados++; return; }
+      if(atual && (atual.value === 'aprovado_conselho' || atual.value === 'desistente')){ preservados++; return; }
       linha.querySelectorAll('.radio-resultado-conselho').forEach(r => { r.checked = valor !== null && r.value === valor; });
       alterados++;
     });
     const m = document.getElementById('msg-conselho-todos');
-    if(m) m.textContent = `${alterados} estudante(s) ${valor === null ? 'sem resultado' : valor === 'aprovado' ? 'marcados como Aprovados' : 'marcados como Reprovados'}${preservados ? ` · ${preservados} "Aprovado(a) p/ conselho" mantido(s)` : ''}. Clique em "Salvar todos" para gravar.`;
+    if(m) m.textContent = `${alterados} estudante(s) ${valor === null ? 'sem resultado' : valor === 'aprovado' ? 'marcados como Aprovados' : 'marcados como Reprovados'}${preservados ? ` · ${preservados} “Aprovado(a) p/ conselho” ou “Desistente” mantido(s)` : ''}. Clique em "Salvar todos" para gravar.`;
   };
   document.getElementById('btn-conselho-todos-aprovados')?.addEventListener('click', () => marcarTodosResultado('aprovado'));
   document.getElementById('btn-conselho-todos-reprovados')?.addEventListener('click', () => marcarTodosResultado('retido'));
@@ -15517,6 +15524,9 @@ function montarLinhaConselhoAluno(aluno, registro, disciplinasTurma, frequenciaA
         </label>
         <label style="display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;color:#8A5A00;font-weight:600;${['admin','coordenacao'].includes(ESTADO.perfil.role) ? 'cursor:pointer;' : 'cursor:not-allowed;opacity:.75;'}" title="${['admin','coordenacao'].includes(ESTADO.perfil.role) ? 'Aprovado pelo Conselho de Classe, com termo de compromisso da família' : 'Somente coordenação e administração podem indicar'}">
           <input type="radio" name="resultado-conselho-${aluno.id}" class="radio-resultado-conselho" value="aprovado_conselho" ${registro?.resultado==='aprovado_conselho'?'checked':''} ${['admin','coordenacao'].includes(ESTADO.perfil.role) ? '' : 'disabled'} style="width:15px;height:15px;accent-color:#D98A1F;" /> Aprovado(a) p/ conselho
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;white-space:nowrap;color:#5B6470;font-weight:600;" title="Estudante desistente: não renova a matrícula">
+          <input type="radio" name="resultado-conselho-${aluno.id}" class="radio-resultado-conselho" value="desistente" ${registro?.resultado==='desistente'?'checked':''} style="width:15px;height:15px;accent-color:#5B6470;" /> Desistente
         </label>
       </td>` : ''}
     </tr>`;
