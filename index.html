@@ -162,9 +162,9 @@
   }
   .principal{flex:1;min-width:0;padding:6px 34px 10px;max-width:100%;overflow-y:auto;overflow-x:auto;}
   .cabecalho-pagina{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:12px;}
-  .subtabs{display:flex;gap:8px;margin-bottom:14px;border-bottom:1px solid var(--borda);padding-bottom:2px;}
+  .subtabs{display:flex;flex-wrap:wrap;gap:0 4px;margin-bottom:14px;border-bottom:1px solid var(--borda);padding-bottom:2px;}
   .aba-cadastro{
-    background:none;border:none;padding:9px 4px;margin-right:14px;font-size:14px;font-weight:700;
+    background:none;border:none;padding:8px 4px;margin-right:10px;font-size:13.5px;font-weight:700;white-space:nowrap;
     color:var(--texto-suave);border-bottom:2.5px solid transparent;cursor:pointer;
   }
   .aba-cadastro:hover{color:var(--verde-escuro);}
@@ -17087,14 +17087,14 @@ async function imprimirBoletins(ano, turmaId, incluirFaltas, btn, msgEl){
 function renderizarRelatorios(el){
   const abas = [
     { id:'presenca', label:'Lista de Presença' },
-    { id:'conselho', label:'Lista do Conselho de Classe' },
+    { id:'conselho', label:'Conselho de Classe' },
     { id:'boletim', label:'Boletins' },
-    { id:'freq-branco', label:'Lista de Frequência (em branco)' },
+    { id:'freq-branco', label:'Frequência em branco' },
     { id:'pasta', label:'Pasta de Estudante' },
     { id:'freq-pct', label:'Frequência (%)' },
     { id:'freq-baixa', label:'Baixa Frequência (≤ 75%)' },
     { id:'freq-mensal', label:'Frequência Mensal' },
-    { id:'aee', label:'Estudantes com AEE' },
+    { id:'aee', label:'Estudantes AEE' },
     { id:'fardamento', label:'Fardamento' },
     { id:'etiquetas', label:'Etiquetas' },
     { id:'lgpd', label:'Autorização LGPD' },
