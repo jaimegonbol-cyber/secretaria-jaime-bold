@@ -15664,6 +15664,18 @@ function renderizarRelListaPresenca(el){
 
 // Coordenação que assina a ata: pessoas cadastradas com função de Coordenação/Orientação/Apoio Pedagógico.
 // O turno do cadastro do funcionário decide quem é sugerido para a reunião da manhã ou da tarde.
+// "DALETE FRANCISCA DA SILVA" -> "Dalete Francisca da Silva" (preposições em minúscula)
+function nomeProprioTitulo(nome){
+  const minusc = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  return String(nome || '').toLowerCase().split(/\s+/).filter(Boolean).map((w, i) => (i > 0 && minusc.has(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+// "Orientador(a) Pedagógico" + sexo F -> "Orientadora Pedagógica"; M -> "Orientador Pedagógico"; sem sexo cadastrado: mantém o texto do cadastro
+function funcaoComGenero(funcao, sexo){
+  const f = String(funcao || '');
+  if(sexo === 'F') return f.replace(/o\(a\)/g, 'a').replace(/\(a\)/g, 'a').replace(/(Orientador\w*\s+)Pedagógico\b/g, '$1Pedagógica');
+  if(sexo === 'M') return f.replace(/\(a\)/g, '');
+  return f;
+}
 function normalizarTurnoTexto(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
 function coordenadoresAta(){
   return ESTADO.funcionarios.filter(f => f.ativo !== false && /coordena|orienta|pedag/i.test(String(f.funcao || '')))
@@ -15693,6 +15705,7 @@ function renderizarRelConselhoClasse(el){
           <div class="campo" style="margin:0;max-width:170px;"><label>Data da reunião</label><input type="date" id="ata-conselho-data" value="${hojeISO()}" /></div>
           <div class="campo" style="margin:0;max-width:330px;min-width:240px;"><label>Coordenação que assina</label>
             <select id="ata-conselho-coord">${opcoesCoordenacaoAta('manha')}</select>
+            <div id="ata-conselho-coord-aviso" style="font-size:11.5px;color:#8A5A00;margin-top:3px;"></div>
           </div>
         </div>
         <p style="font-size:12px;color:var(--texto-suave);margin:-4px 0 12px;">A lista traz quem está cadastrado como Coordenação/Orientação/Apoio Pedagógico em Cadastro › Funcionários. Ao trocar o turno, é sugerida a pessoa cadastrada naquele turno (campo “Turno” do funcionário).</p>
@@ -15714,9 +15727,15 @@ function renderizarRelConselhoClasse(el){
         <button class="botao terracota" id="btn-ata-conselho" style="margin-top:10px;width:auto;">🖨️ Salvar e gerar Ata</button>
       </div>
     </div>`;
+  const avisoCoordAta = () => {
+    const f = ESTADO.funcionarios.find(x => x.id === document.getElementById('ata-conselho-coord').value);
+    document.getElementById('ata-conselho-coord-aviso').textContent = f && !['M', 'F'].includes(f.sexo) && /\(a\)|pedag/i.test(f.funcao || '') ? '⚠ Sexo não cadastrado: a função sairá como no cadastro. Informe o sexo em Cadastro › Funcionários para sair Orientador/Orientadora.' : '';
+  };
   document.getElementById('ata-conselho-turno').addEventListener('change', (e) => {
-    document.getElementById('ata-conselho-coord').innerHTML = opcoesCoordenacaoAta(e.target.value);
+    document.getElementById('ata-conselho-coord').innerHTML = opcoesCoordenacaoAta(e.target.value); avisoCoordAta();
   });
+  document.getElementById('ata-conselho-coord').addEventListener('change', avisoCoordAta);
+  avisoCoordAta();
   document.getElementById('chk-todos-professores-ata').addEventListener('change', (e) => {
     el.querySelectorAll('.chk-professor-ata').forEach(chk => { chk.checked = e.target.checked; });
   });
@@ -15825,7 +15844,7 @@ function imprimirAtaConselhoClasse(ata, coordenacao){
       </table>
 
       <div class="assinaturas-ata">
-        <div class="ass">${coordenacao ? esc(coordenacao.nome) + `<span>${esc(coordenacao.funcao || 'Coordenação Pedagógica')}</span>` : 'Coordenação Pedagógica'}</div>
+        <div class="ass">${coordenacao ? esc(nomeProprioTitulo(coordenacao.nome)) + `<span>${esc(funcaoComGenero(coordenacao.funcao, coordenacao.sexo) || 'Coordenação Pedagógica')}</span>` : 'Coordenação Pedagógica'}</div>
         <div class="ass">${esc(GESTAO_ASSINATURA.gestora.nome)}<span>${esc(GESTAO_ASSINATURA.gestora.cargo)}</span></div>
       </div>
 
