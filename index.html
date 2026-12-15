@@ -3666,7 +3666,7 @@ function calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos, renovados
     const res = resultado[a.id];
     let destino, tipo;
     if(res === 'retido'){ destino = s; tipo = 'retidos'; }
-    else if(res !== 'aprovado' && contarPossiveis && preMarcados.has(a.id)){ destino = s; tipo = 'possiveis'; }
+    else if(res !== 'aprovado' && res !== 'aprovado_conselho' && contarPossiveis && preMarcados.has(a.id)){ destino = s; tipo = 'possiveis'; }
     else { destino = VAGAS_PROXIMA[s]; tipo = 'promovidos'; }
     if(!destino){ concluintes++; return; }          // 9º ano aprovado: segue para o Ensino Médio
     q[destino][tipo]++;
@@ -3718,7 +3718,7 @@ async function renderizarRenovacaoVagas(alvo, el, anoOrigem, anoDestino){
   const contarPossiveis = ESTADO.vagasContarPossiveis !== false;
   const { linhas, totais } = calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos: ESTADO.alunos, renovados, resultado, preMarcados, contarPossiveis });
   const nRetidosFinais = Object.values(resultado).filter(r => r === 'retido').length;
-  const nPre = [...preMarcados].filter(id => resultado[id] !== 'aprovado' && resultado[id] !== 'retido').length;
+  const nPre = [...preMarcados].filter(id => resultado[id] !== 'aprovado' && resultado[id] !== 'aprovado_conselho' && resultado[id] !== 'retido').length;
   ESTADO.vagasCache = { linhas, totais, anoOrigem, anoDestino, contarPossiveis, nPre, nRetidosFinais };
 
   const cor = (v) => v < 0 ? '#B4432E' : v === 0 ? '#8A5A00' : '#1F6B3A';
@@ -4088,6 +4088,8 @@ async function renderizarRenovacaoEstudante(alvo, el, anoOrigem, anoDestino, tur
     const resultado = resultadoPorAluno[a.id];
     const etiquetaResultado = resultado === 'retido'
       ? ' <span style="font-size:10.5px;color:#B4432E;font-weight:700;">🔴 Reprovado(a)</span>'
+      : resultado === 'aprovado_conselho'
+        ? ' <span style="font-size:10.5px;color:#8A5A00;font-weight:700;">🟡 Aprovado(a) p/ conselho</span>'
       : resultado === 'aprovado'
         ? ' <span style="font-size:10.5px;color:#2E7D5B;font-weight:700;">🟢 Aprovado(a)</span>'
         : '';
@@ -4288,6 +4290,8 @@ async function carregarListaEnturmacao(alvo, el, anoOrigem, anoDestino, turmasOr
             const resultado = resultadoPorAluno[a.id] || null;
             const etiquetaResultado = resultado === 'retido'
               ? '<span style="font-size:11px;color:#B4432E;font-weight:600;">🔴 Reprovado(a) — só pode ir pra mesma série</span>'
+              : resultado === 'aprovado_conselho'
+                ? '<span style="font-size:11px;color:#8A5A00;font-weight:600;">🟡 Aprovado(a) p/ conselho</span>'
               : resultado === 'aprovado'
                 ? '<span style="font-size:11px;color:#2E7D5B;font-weight:600;">🟢 Aprovado(a)</span>'
                 : '<span style="font-size:11px;color:var(--texto-suave);">— sem resultado do 4º bimestre</span>';
@@ -15398,6 +15402,13 @@ async function carregarListaConselhoClasse(el){
       <div style="display:flex;align-items:center;gap:12px;"><div id="msg-salvar-conselho-tudo"></div>
       <button class="botao terracota pequeno" id="btn-salvar-conselho-tudo" style="width:auto;">💾 Salvar todos</button></div>
     </div>
+    ${ESTADO.conselhoBimestre === 4 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+      <b style="font-size:13px;">Resultado de todos:</b>
+      <button class="botao secundario pequeno" id="btn-conselho-todos-aprovados" style="width:auto;color:#2E7D5B;">✅ Selecionar todos Aprovados</button>
+      <button class="botao secundario pequeno" id="btn-conselho-todos-reprovados" style="width:auto;color:#B4432E;">🔴 Selecionar todos Reprovados</button>
+      <button class="botao secundario pequeno" id="btn-conselho-limpar-resultados" style="width:auto;">Limpar resultados</button>
+      <span id="msg-conselho-todos" style="font-size:12.5px;color:var(--texto-suave);"></span>
+    </div>` : ''}
     <div style="overflow:auto;max-height:65vh;border:1px solid var(--borda);border-radius:8px;">
       <table style="border-collapse:collapse;white-space:nowrap;">
         <thead><tr>
@@ -15426,6 +15437,22 @@ async function carregarListaConselhoClasse(el){
   alvo.querySelectorAll('.btn-obs-conselho').forEach(btn => {
     btn.addEventListener('click', () => abrirModalObservacaoConselho(btn.closest('[data-linha-conselho]')));
   });
+
+  // Selecionar todos: preserva quem já está "Aprovado p/ conselho" (só coordenação/administração mudam isso)
+  const marcarTodosResultado = (valor) => {
+    let alterados = 0, preservados = 0;
+    alvo.querySelectorAll('[data-linha-conselho]').forEach(linha => {
+      const atual = linha.querySelector('.radio-resultado-conselho:checked');
+      if(atual && atual.value === 'aprovado_conselho'){ preservados++; return; }
+      linha.querySelectorAll('.radio-resultado-conselho').forEach(r => { r.checked = valor !== null && r.value === valor; });
+      alterados++;
+    });
+    const m = document.getElementById('msg-conselho-todos');
+    if(m) m.textContent = `${alterados} estudante(s) ${valor === null ? 'sem resultado' : valor === 'aprovado' ? 'marcados como Aprovados' : 'marcados como Reprovados'}${preservados ? ` · ${preservados} "Aprovado(a) p/ conselho" mantido(s)` : ''}. Clique em "Salvar todos" para gravar.`;
+  };
+  document.getElementById('btn-conselho-todos-aprovados')?.addEventListener('click', () => marcarTodosResultado('aprovado'));
+  document.getElementById('btn-conselho-todos-reprovados')?.addEventListener('click', () => marcarTodosResultado('retido'));
+  document.getElementById('btn-conselho-limpar-resultados')?.addEventListener('click', () => marcarTodosResultado(null));
 
   document.getElementById('btn-salvar-conselho-tudo').addEventListener('click', async () => {
     const btn = document.getElementById('btn-salvar-conselho-tudo');
@@ -15487,6 +15514,9 @@ function montarLinhaConselhoAluno(aluno, registro, disciplinasTurma, frequenciaA
         </label>
         <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;white-space:nowrap;color:#B4432E;font-weight:600;">
           <input type="radio" name="resultado-conselho-${aluno.id}" class="radio-resultado-conselho" value="retido" ${registro?.resultado==='retido'?'checked':''} style="width:15px;height:15px;accent-color:#B4432E;" /> Reprovado(a)
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;color:#8A5A00;font-weight:600;${['admin','coordenacao'].includes(ESTADO.perfil.role) ? 'cursor:pointer;' : 'cursor:not-allowed;opacity:.75;'}" title="${['admin','coordenacao'].includes(ESTADO.perfil.role) ? 'Aprovado pelo Conselho de Classe, com termo de compromisso da família' : 'Somente coordenação e administração podem indicar'}">
+          <input type="radio" name="resultado-conselho-${aluno.id}" class="radio-resultado-conselho" value="aprovado_conselho" ${registro?.resultado==='aprovado_conselho'?'checked':''} ${['admin','coordenacao'].includes(ESTADO.perfil.role) ? '' : 'disabled'} style="width:15px;height:15px;accent-color:#D98A1F;" /> Aprovado(a) p/ conselho
         </label>
       </td>` : ''}
     </tr>`;
@@ -17069,6 +17099,7 @@ function renderizarRelatorios(el){
     { id:'etiquetas', label:'Etiquetas' },
     { id:'lgpd', label:'Autorização LGPD' },
     { id:'autorizacoes', label:'Autorizações' },
+    { id:'termo', label:'Termo de Compromisso' },
   ];
   const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subRelatorios===a.id?'ativa':''}" data-aba-rel="${a.id}">${a.label}</button>`).join('');
   el.innerHTML = `
@@ -17091,6 +17122,7 @@ function renderizarRelatorios(el){
   else if(ESTADO.subRelatorios === 'etiquetas') renderizarRelEtiquetas(alvo);
   else if(ESTADO.subRelatorios === 'lgpd') renderizarRelLGPD(alvo);
   else if(ESTADO.subRelatorios === 'autorizacoes') renderizarRelAutorizacoes(alvo);
+  else if(ESTADO.subRelatorios === 'termo') renderizarRelTermoCompromisso(alvo);
   else renderizarRelListaPresenca(alvo);
 }
 
@@ -17542,6 +17574,125 @@ async function imprimirAutorizacoesLGPD(idsTurmas, opc){
 }
 
 // ---------------------------------------------------------------
+// RELATÓRIO: TERMO DE COMPROMISSO (estudantes "Aprovado p/ conselho")
+// ---------------------------------------------------------------
+async function renderizarRelTermoCompromisso(el){
+  el.innerHTML = `<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
+  const ano = new Date().getFullYear();
+  const turmas = turmasAnoAtual().slice().sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
+  const { data: regs, error } = await supabase.from('conselho_classe').select('aluno_id, turma_id, disciplinas_recuperacao')
+    .eq('ano_letivo', ano).eq('bimestre', 4).eq('resultado', 'aprovado_conselho').in('turma_id', turmas.map(t => t.id));
+  if(error){ el.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+  const turmaPorId = Object.fromEntries(turmas.map(t => [t.id, t]));
+  let lista = (regs || []).map(r => {
+    const a = ESTADO.alunos.find(x => x.id === r.aluno_id); const t = turmaPorId[r.turma_id];
+    return a && t && a.situacao !== 'transferido' && a.situacao !== 'cancelado' ? { a, t, disc: r.disciplinas_recuperacao || [] } : null;
+  }).filter(Boolean).sort((x, y) => x.t.nome.localeCompare(y.t.nome, 'pt-BR') || String(x.t.turno).localeCompare(String(y.t.turno), 'pt-BR') || x.a.nome.localeCompare(y.a.nome, 'pt-BR'));
+  const filtroTurma = ESTADO.termoTurmaId || '';
+  const visiveis = filtroTurma ? lista.filter(x => x.t.id === filtroTurma) : lista;
+  const sel = ESTADO.termoSelecionados || (ESTADO.termoSelecionados = new Set());
+  const idsVisiveis = visiveis.map(x => x.a.id);
+  // por padrão, todos os listados começam marcados
+  if(!ESTADO.termoInicializado || ESTADO.termoInicializado !== ano){ lista.forEach(x => sel.add(x.a.id)); ESTADO.termoInicializado = ano; }
+  const qtd = idsVisiveis.filter(id => sel.has(id)).length;
+  el.innerHTML = `
+    <div class="painel">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--borda);"><b>Termo de Compromisso da Família — aprovados pelo Conselho de Classe ${ano}</b></div>
+      <div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px;">
+        <p style="font-size:13px;color:var(--texto-suave);margin:0;">Mostra os estudantes marcados como <b>“Aprovado(a) p/ conselho”</b> no Conselho de Classe (4ª unidade) — indicação feita só pela coordenação ou administração. Sai <b>1 termo por folha A4</b>, com o responsável principal já preenchido.</p>
+        <div class="campo" style="margin:0;max-width:340px;"><label>Turma</label>
+          <select id="termo-turma"><option value="">Todas as turmas</option>${turmas.filter(t => lista.some(x => x.t.id === t.id)).map(t => `<option value="${t.id}" ${filtroTurma === t.id ? 'selected' : ''}>${esc(t.nome)} · ${esc(t.turno)}</option>`).join('')}</select></div>
+        ${visiveis.length ? `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="botao secundario pequeno" id="termo-todos" style="width:auto;">Marcar todos</button>
+          <button class="botao secundario pequeno" id="termo-nenhum" style="width:auto;">Limpar</button>
+        </div>
+        <div style="max-height:340px;overflow:auto;border:1px solid var(--borda);border-radius:8px;padding:6px 10px;">
+          ${visiveis.map(x => `<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;padding:4px 0;cursor:pointer;"><input type="checkbox" data-termo-aluno="${x.a.id}" ${sel.has(x.a.id) ? 'checked' : ''} style="width:auto;margin:0;" /> <span>${esc(x.a.nome)} <span style="color:var(--texto-suave);font-size:12px;">· ${esc(x.t.nome)}${x.disc.length ? ' · dificuldades: ' + esc(x.disc.join(', ')) : ''}</span></span></label>`).join('')}
+        </div>
+        <div><button class="botao terracota pequeno" id="termo-imprimir" style="width:auto;" ${qtd ? '' : 'disabled'}>🖨️ Gerar termos (${qtd})</button></div>`
+        : `<p style="font-size:13.5px;margin:0;">Nenhum estudante foi indicado como <b>Aprovado(a) p/ conselho</b> ${filtroTurma ? 'nesta turma' : 'neste ano letivo'}. A indicação é feita em Conselho de Classe › 4ª unidade › Resultado, pela coordenação ou administração.</p>`}
+      </div>
+    </div>`;
+  document.getElementById('termo-turma').addEventListener('change', (e) => { ESTADO.termoTurmaId = e.target.value; renderizarRelTermoCompromisso(el); });
+  el.querySelectorAll('[data-termo-aluno]').forEach(c => c.addEventListener('change', () => { c.checked ? sel.add(c.dataset.termoAluno) : sel.delete(c.dataset.termoAluno); renderizarRelTermoCompromisso(el); }));
+  document.getElementById('termo-todos')?.addEventListener('click', () => { idsVisiveis.forEach(id => sel.add(id)); renderizarRelTermoCompromisso(el); });
+  document.getElementById('termo-nenhum')?.addEventListener('click', () => { idsVisiveis.forEach(id => sel.delete(id)); renderizarRelTermoCompromisso(el); });
+  document.getElementById('termo-imprimir')?.addEventListener('click', () => imprimirTermosCompromisso(visiveis.filter(x => sel.has(x.a.id)), ano));
+}
+
+async function imprimirTermosCompromisso(itens, ano){
+  const janela = window.open('', '_blank');
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  janela.document.write('<p style="font-family:Arial;padding:20px;">Preparando os termos…</p>');
+  const respPorAluno = {};
+  try{
+    for(let i = 0; i < itens.length; i += 120){
+      const ids = itens.slice(i, i + 120).map(x => x.a.id);
+      const { data: vincs, error } = await supabase.from('aluno_responsavel').select('aluno_id, principal, responsaveis(nome)').in('aluno_id', ids);
+      if(error) throw error;
+      (vincs || []).forEach(v => { (respPorAluno[v.aluno_id] = respPorAluno[v.aluno_id] || []).push(v); });
+    }
+  } catch(err){ janela.close(); alert('Não foi possível carregar os responsáveis: ' + (err.message || err)); return; }
+  const campo = (valor, larg) => valor ? `<b class="pre">${esc(valor)}</b>` : `<span class="em-branco" style="min-width:${larg}mm;"></span>`;
+  const paginas = itens.map(({ a, t, disc }) => {
+    const lista = (respPorAluno[a.id] || []).filter(v => v.responsaveis && v.responsaveis.nome).sort((x, y) => (y.principal ? 1 : 0) - (x.principal ? 1 : 0));
+    const resp = lista.length ? lista[0].responsaveis.nome : '';
+    const serieAtual = extrairSerie(t.nome);
+    let prox = calcularSerieSeguinte(serieAtual);
+    if(!prox && /^GRUPO\s+V\b/i.test(serieAtual)) prox = '1º ANO';
+    const destino = prox ? `<b>${esc(prox)}</b>` : 'a etapa seguinte';
+    return `<div class="pagina">
+      <img class="logo" src="${LOGO_PREFEITURA_URL}" alt="Prefeitura do Paulista" />
+      <div class="org">PREFEITURA DO MUNICÍPIO DO PAULISTA<br/>SECRETARIA DE EDUCAÇÃO</div>
+      <div class="esc">Escola Municipal Jaime Gonçalves Bold</div>
+      <div class="titulo">TERMO DE COMPROMISSO DA FAMÍLIA<br/><span>Aprovação pelo Conselho de Classe — ${ano}</span></div>
+      <p class="texto">Eu, ${campo(resp, 70)}, responsável pelo(a) estudante ${campo(a.nome, 70)}, da turma <b>${esc(t.nome)}</b> (${esc(String(t.turno || '').toLowerCase())}), declaro estar ciente de que o(a) estudante foi <b>aprovado(a) por decisão do Conselho de Classe</b> do ano letivo de ${ano}, para cursar ${destino} em ${ano + 1}, ainda que não tenha alcançado o desempenho esperado em todos os componentes curriculares${disc.length ? `, em especial: <b>${esc(disc.join(', '))}</b>` : ''}.</p>
+      <p class="texto">Por isso, comprometo-me a acompanhar de perto a vida escolar do(a) estudante no ano letivo de ${ano + 1}, especialmente:</p>
+      <ol class="itens">
+        <li>garantir a frequência diária e a pontualidade às aulas;</li>
+        <li>acompanhar cadernos, tarefas e atividades, incentivando os estudos em casa;</li>
+        <li>comparecer às reuniões e convocações feitas pela escola;</li>
+        <li>incentivar e garantir a participação nas atividades de reforço e recuperação oferecidas;</li>
+        <li>manter meus contatos atualizados e procurar a escola sempre que necessário.</li>
+      </ol>
+      <p class="texto">Estou ciente de que o acompanhamento da família é fundamental para a continuidade dos estudos e o bom desempenho do(a) estudante.</p>
+      <div class="data">Paulista, ______ de ___________ ${ano}.</div>
+      <div class="assinaturas">
+        <div class="ass"><div class="linha"></div>Assinatura do responsável<br/><span>CPF: ______________________</span></div>
+        <div class="ass"><div class="linha"></div>Direção / Coordenação da escola</div>
+      </div>
+    </div>`;
+  }).join('');
+  janela.document.open();
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Termos de Compromisso ${ano}</title>
+  <style>
+    @page{ size:A4 portrait; margin:14mm 16mm; }
+    *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    body{ margin:0; font-family:Arial,Helvetica,sans-serif; color:#000; }
+    .pagina{ page-break-after:always; min-height:265mm; text-align:center; display:flex; flex-direction:column; }
+    .pagina:last-child{ page-break-after:auto; }
+    .logo{ height:22mm; width:auto; margin:0 auto 2mm; display:block; }
+    .org{ font-size:13px; font-weight:700; line-height:1.3; }
+    .esc{ font-size:16px; font-weight:800; margin:4mm 0 6mm; }
+    .titulo{ font-size:16px; font-weight:800; margin:0 0 8mm; line-height:1.4; }
+    .titulo span{ font-size:13.5px; font-weight:700; }
+    .texto{ font-size:14.5px; line-height:1.75; text-align:justify; margin:0 0 4mm; text-indent:10mm; }
+    .itens{ text-align:justify; font-size:14.5px; line-height:1.7; margin:0 0 5mm; padding-left:14mm; }
+    .pre{ text-transform:uppercase; border-bottom:0.25mm solid #000; padding:0 1mm; }
+    .em-branco{ display:inline-block; border-bottom:0.3mm solid #000; height:4.4mm; vertical-align:bottom; }
+    .data{ text-align:right; font-size:14px; margin:8mm 0 22mm; }
+    .assinaturas{ display:flex; justify-content:space-between; gap:12mm; margin-top:auto; padding-bottom:6mm; }
+    .ass{ flex:1; font-size:12.5px; }
+    .ass .linha{ border-top:0.3mm solid #000; margin-bottom:1.5mm; }
+    .ass span{ display:block; margin-top:2mm; }
+  </style></head><body>${paginas}
+  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 400); };<\/script></body></html>`);
+  janela.document.close();
+  janela.focus();
+}
+
+// ---------------------------------------------------------------
 // RELATÓRIO: AUTORIZAÇÕES (evento digitado + responsável + turma/estudante)
 // ---------------------------------------------------------------
 function autorizacaoEstado(){
@@ -17678,8 +17829,15 @@ async function renderizarRelAutorizacoes(el){
     limparCampos(); renderizarRelAutorizacoes(el);
     document.getElementById('aut-msg').innerHTML = '<div class="msg-ok">Campos limpos.</div>';
   });
+  const faltandoEvento = (X) => [!(X.evento || '').trim() && 'Nome do evento', !X.data && 'Data', !(X.hIni || '').trim() && 'Horário — início'].filter(Boolean);
   document.getElementById('btn-aut-gerar').addEventListener('click', () => {
     ler();
+    const falta = faltandoEvento(A);
+    if(falta.length){
+      document.getElementById('aut-msg').innerHTML = `<div class="msg-erro"><b>A autorização sairia incompleta.</b> Preencha antes de imprimir: ${falta.join(', ')}.</div>`;
+      document.getElementById('aut-evento').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const copia = { ...A, turmas: [...A.turmas], alunos: [...A.alunos] }; // a impressão usa a cópia; o formulário é limpo em seguida
     imprimirAutorizacoesEvento(copia, false);
     limparCampos(); renderizarRelAutorizacoes(el);
@@ -17734,6 +17892,8 @@ async function renderizarRelAutorizacoes(el){
     box.querySelectorAll('[data-aut-reimp]').forEach(b => b.addEventListener('click', () => {
       const r = mapa[b.dataset.autReimp];
       const copia = { ...A, ...r.dados, busca: '' };
+      const falta = faltandoEvento(copia);
+      if(falta.length){ alert('Esta autorização salva está incompleta (falta: ' + falta.join(', ') + '). Use “Editar”, complete e salve de novo.'); return; }
       const alvo = copia.modo === 'turma' ? (copia.turmas || []).length : (copia.alunos || []).length;
       if(!alvo){ alert('Esta autorização salva não tem turma/estudante selecionado. Use “Editar” para escolher.'); return; }
       imprimirAutorizacoesEvento(copia, false);
