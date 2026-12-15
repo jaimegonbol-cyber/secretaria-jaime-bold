@@ -1492,10 +1492,260 @@ async function renderizarBimestres(el){
   }));
 }
 
+// ---------------------------------------------------------------
+// LIVROS DIDÁTICOS — cadastro, entrega por estudante e saldo por turma
+// ---------------------------------------------------------------
+const LIVROS_SERIES = ['GRUPO IV', 'GRUPO V', '1º ANO', '2º ANO', '3º ANO', '4º ANO', '5º ANO', '6º ANO', '7º ANO', '8º ANO', '9º ANO'];
+
+async function carregarLivrosDados(ano){
+  const { data: livros, error } = await supabase.from('livros_didaticos').select('*').eq('ano_letivo', ano);
+  if(error) throw error;
+  livros.sort((a, b) => LIVROS_SERIES.indexOf(a.serie) - LIVROS_SERIES.indexOf(b.serie) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const entregas = [];
+  const ids = livros.map(l => l.id);
+  for(let i = 0; i < ids.length; i += 40){
+    const parte = ids.slice(i, i + 40);
+    for(let de = 0; ; de += 1000){
+      const { data, error: e2 } = await supabase.from('livros_entregas').select('*').in('livro_id', parte).range(de, de + 999);
+      if(e2) throw e2;
+      entregas.push(...data);
+      if(data.length < 1000) break;
+    }
+  }
+  return { livros, entregas };
+}
+
+// Distribui a falta entre as turmas, proporcional ao que cada uma ainda precisa receber (maiores restos).
+function distribuirFaltaLivros(aEntregar, falta){
+  const total = aEntregar.reduce((n, x) => n + x, 0);
+  if(falta <= 0 || total <= 0) return aEntregar.map(() => 0);
+  const cotas = aEntregar.map(x => x * falta / total);
+  const base = cotas.map(c => Math.floor(c));
+  let resto = falta - base.reduce((n, x) => n + x, 0);
+  const ordem = cotas.map((c, i) => ({ i, frac: c - Math.floor(c) })).sort((a, b) => b.frac - a.frac);
+  for(const { i } of ordem){ if(resto <= 0) break; if(base[i] < aEntregar[i]){ base[i]++; resto--; } }
+  return base;
+}
+
+function calcularSaldoLivros(ano, livros, entregas){
+  const turmas = ESTADO.turmas.filter(t => t.ano_letivo === ano)
+    .sort((a, b) => ordemCronologicaTurma(a.nome) - ordemCronologicaTurma(b.nome) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const alunosDaTurma = {};
+  ESTADO.alunos.forEach(a => { if(a.turma_id && (a.situacao || 'matriculado') === 'matriculado') (alunosDaTurma[a.turma_id] = alunosDaTurma[a.turma_id] || []).push(a.id); });
+  return livros.map(livro => {
+    const ativas = entregas.filter(e => e.livro_id === livro.id && !e.devolvido_em);
+    const comLivro = new Set(ativas.map(e => e.aluno_id));
+    const turmasSerie = turmas.filter(t => vagasSerieDe(t.nome) === livro.serie);
+    const linhas = turmasSerie.map(t => {
+      const alunos = alunosDaTurma[t.id] || [];
+      const entregues = alunos.filter(id => comLivro.has(id)).length;
+      return { turma: t, precisam: alunos.length, entregues, aEntregar: alunos.length - entregues, falta: 0 };
+    });
+    const disponivel = livro.quantidade - ativas.length;
+    const aEntregarTotal = linhas.reduce((n, l) => n + l.aEntregar, 0);
+    const saldo = disponivel - aEntregarTotal;
+    if(saldo < 0){ const f = distribuirFaltaLivros(linhas.map(l => l.aEntregar), -saldo); linhas.forEach((l, i) => { l.falta = f[i]; }); }
+    return { livro, linhas, entreguesTotal: ativas.length, disponivel, aEntregarTotal, saldo, precisamTotal: linhas.reduce((n, l) => n + l.precisam, 0) };
+  });
+}
+
+async function renderizarLivros(el){
+  const anos = [...new Set(ESTADO.turmas.map(t => t.ano_letivo))].sort();
+  if(!ESTADO.livrosAno || !anos.includes(ESTADO.livrosAno)) ESTADO.livrosAno = anos.includes(anoLetivoAtual()) ? anoLetivoAtual() : anos[anos.length - 1];
+  ESTADO.livrosSub = ESTADO.livrosSub || 'livros';
+  const ano = ESTADO.livrosAno;
+  el.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
+  let dados;
+  try{ dados = await carregarLivrosDados(ano); }
+  catch(err){ el.innerHTML = `<div class="msg-erro">${esc(err.message || String(err))}</div>`; return; }
+  const subs = [['livros', '📚 Livros'], ['entrega', '📦 Entrega por turma'], ['saldo', '📊 Saldo por turma']];
+  el.innerHTML = `
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
+      <div class="campo" style="margin:0;"><label>Ano letivo</label><select id="liv-ano" style="width:auto;">${anos.map(a => `<option value="${a}" ${a === ano ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">${subs.map(([id, rot]) => `<button class="botao ${ESTADO.livrosSub === id ? 'terracota' : 'secundario'} pequeno" data-liv-sub="${id}" style="width:auto;">${rot}</button>`).join('')}</div>
+    </div>
+    <div id="liv-conteudo"></div>`;
+  document.getElementById('liv-ano').addEventListener('change', (e) => { ESTADO.livrosAno = Number(e.target.value); renderizarLivros(el); });
+  el.querySelectorAll('[data-liv-sub]').forEach(b => b.addEventListener('click', () => { ESTADO.livrosSub = b.dataset.livSub; renderizarLivros(el); }));
+  const alvo = document.getElementById('liv-conteudo');
+  if(ESTADO.livrosSub === 'entrega') livrosViewEntrega(alvo, el, ano, dados);
+  else if(ESTADO.livrosSub === 'saldo') livrosViewSaldo(alvo, ano, dados);
+  else livrosViewCadastro(alvo, el, ano, dados);
+}
+
+function livrosViewCadastro(alvo, elRaiz, ano, dados){
+  const ed = ESTADO.livroEditando ? dados.livros.find(l => l.id === ESTADO.livroEditando) : null;
+  const v = (k) => ed ? esc(ed[k] ?? '') : '';
+  const entreguesDe = (id) => dados.entregas.filter(e => e.livro_id === id && !e.devolvido_em).length;
+  alvo.innerHTML = `
+    <div class="painel" style="margin-bottom:14px;">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--borda);"><b>${ed ? 'Editar livro' : 'Novo livro'}</b> <span style="font-size:12.5px;color:var(--texto-suave);">— ${ano}</span></div>
+      <form id="form-livro" style="padding:14px 16px;">
+        <div class="grade-2">
+          <div class="campo"><label>Nome do livro *</label><input type="text" id="liv-nome" value="${v('nome')}" required placeholder="Ex.: Aprender Juntos — Matemática" /></div>
+          <div class="campo"><label>Autor</label><input type="text" id="liv-autor" value="${v('autor')}" /></div>
+          <div class="campo"><label>Editora</label><input type="text" id="liv-editora" value="${v('editora')}" /></div>
+          <div class="campo"><label>Série *</label><select id="liv-serie" required><option value="" disabled ${ed ? '' : 'selected'}>Selecione…</option>${LIVROS_SERIES.map(s => `<option value="${s}" ${ed && ed.serie === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+          <div class="campo"><label>Quantidade que a escola possui *</label><input type="number" id="liv-qtd" min="0" step="1" value="${ed ? ed.quantidade : ''}" required /></div>
+        </div>
+        <div id="msg-livro"></div>
+        <div style="display:flex;gap:8px;"><button class="botao terracota pequeno" type="submit" style="width:auto;">${ed ? 'Salvar alterações' : 'Cadastrar livro'}</button>${ed ? '<button class="botao secundario pequeno" type="button" id="liv-cancelar" style="width:auto;">Cancelar</button>' : ''}</div>
+      </form>
+    </div>
+    <div class="painel">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--borda);"><b>Livros cadastrados em ${ano}</b> (${dados.livros.length})</div>
+      <div style="overflow:auto;">${dados.livros.length ? `<table style="border-collapse:collapse;width:100%;font-size:13px;">
+        <thead><tr style="text-align:left;background:var(--areia-escura);"><th style="padding:7px 10px;">Série</th><th style="padding:7px 10px;">Livro</th><th style="padding:7px 10px;">Autor</th><th style="padding:7px 10px;">Editora</th><th style="padding:7px 10px;">Estoque</th><th style="padding:7px 10px;">Entregues</th><th style="padding:7px 10px;">Disponível</th><th></th></tr></thead>
+        <tbody>${dados.livros.map(l => { const ent = entreguesDe(l.id); return `<tr style="border-top:1px solid var(--borda);">
+          <td style="padding:7px 10px;">${esc(l.serie)}</td><td style="padding:7px 10px;"><b>${esc(l.nome)}</b></td><td style="padding:7px 10px;">${esc(l.autor || '')}</td><td style="padding:7px 10px;">${esc(l.editora || '')}</td>
+          <td style="padding:7px 10px;">${l.quantidade}</td><td style="padding:7px 10px;">${ent}</td><td style="padding:7px 10px;"><b>${l.quantidade - ent}</b></td>
+          <td style="padding:7px 10px;white-space:nowrap;"><button class="botao secundario pequeno" data-liv-editar="${l.id}" style="width:auto;">✏️ Editar</button> <button class="botao secundario pequeno" data-liv-excluir="${l.id}" style="width:auto;">🗑️</button></td></tr>`; }).join('')}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;margin:0;">Nenhum livro cadastrado neste ano.</p>'}</div>
+    </div>`;
+  const msg = document.getElementById('msg-livro');
+  document.getElementById('liv-cancelar')?.addEventListener('click', () => { ESTADO.livroEditando = null; renderizarLivros(elRaiz); });
+  alvo.querySelectorAll('[data-liv-editar]').forEach(b => b.addEventListener('click', () => { ESTADO.livroEditando = b.dataset.livEditar; renderizarLivros(elRaiz); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
+  alvo.querySelectorAll('[data-liv-excluir]').forEach(b => b.addEventListener('click', async () => {
+    const l = dados.livros.find(x => x.id === b.dataset.livExcluir); const ent = dados.entregas.filter(e => e.livro_id === l.id).length;
+    if(!confirm(`Excluir o livro “${l.nome}”?${ent ? `\n\nATENÇÃO: ${ent} registro(s) de entrega deste livro também serão apagados.` : ''}`)) return;
+    const { error } = await supabase.from('livros_didaticos').delete().eq('id', l.id);
+    if(error){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+    ESTADO.livroEditando = null; renderizarLivros(elRaiz);
+  }));
+  document.getElementById('form-livro').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const reg = { nome: document.getElementById('liv-nome').value.trim(), autor: document.getElementById('liv-autor').value.trim() || null, editora: document.getElementById('liv-editora').value.trim() || null,
+      serie: document.getElementById('liv-serie').value, quantidade: parseInt(document.getElementById('liv-qtd').value, 10) };
+    if(!reg.nome || !reg.serie || !(reg.quantidade >= 0)){ msg.innerHTML = '<div class="msg-erro">Preencha nome, série e quantidade.</div>'; return; }
+    const { error } = ed ? await supabase.from('livros_didaticos').update(reg).eq('id', ed.id) : await supabase.from('livros_didaticos').insert({ ...reg, ano_letivo: ano });
+    if(error){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+    ESTADO.livroEditando = null; await renderizarLivros(elRaiz);
+    const m = document.getElementById('liv-conteudo'); if(m) m.insertAdjacentHTML('afterbegin', `<div class="msg-ok">Livro “${esc(reg.nome)}” salvo.</div>`);
+  });
+}
+
+function livrosViewEntrega(alvo, elRaiz, ano, dados){
+  const turmas = ESTADO.turmas.filter(t => t.ano_letivo === ano && dados.livros.some(l => l.serie === vagasSerieDe(t.nome)))
+    .sort((a, b) => ordemCronologicaTurma(a.nome) - ordemCronologicaTurma(b.nome) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  if(!dados.livros.length){ alvo.innerHTML = '<div class="painel"><p style="padding:16px;margin:0;color:var(--texto-suave);">Cadastre os livros primeiro (aba “Livros”).</p></div>'; return; }
+  if(!turmas.length){ alvo.innerHTML = '<div class="painel"><p style="padding:16px;margin:0;color:var(--texto-suave);">Nenhuma turma de ' + ano + ' tem livro cadastrado para a sua série.</p></div>'; return; }
+  if(!turmas.some(t => t.id === ESTADO.livrosTurma)) ESTADO.livrosTurma = turmas[0].id;
+  const turma = turmas.find(t => t.id === ESTADO.livrosTurma);
+  const serie = vagasSerieDe(turma.nome);
+  const livros = dados.livros.filter(l => l.serie === serie);
+  const alunos = ESTADO.alunos.filter(a => a.turma_id === turma.id && (a.situacao || 'matriculado') === 'matriculado').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const ativa = (livroId, alunoId) => dados.entregas.find(e => e.livro_id === livroId && e.aluno_id === alunoId && !e.devolvido_em);
+  const disp = (l) => l.quantidade - dados.entregas.filter(e => e.livro_id === l.id && !e.devolvido_em).length;
+  alvo.innerHTML = `
+    <div class="painel">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--borda);display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;">
+        <div class="campo" style="margin:0;"><label>Turma</label><select id="liv-turma" style="width:auto;">${turmas.map(t => `<option value="${t.id}" ${t.id === turma.id ? 'selected' : ''}>${esc(t.nome)} · ${esc(t.turno)}</option>`).join('')}</select></div>
+        <button class="botao terracota pequeno" id="liv-imprimir-lista" style="width:auto;">🖨️ Imprimir lista de entrega</button>
+      </div>
+      <div id="msg-liv-entrega"></div>
+      <div style="overflow:auto;"><table style="border-collapse:collapse;width:100%;font-size:13px;">
+        <thead><tr style="background:var(--areia-escura);text-align:left;"><th style="padding:7px 10px;">Estudante</th>${livros.map(l => `<th style="padding:7px 10px;min-width:150px;">${esc(l.nome)}<div style="font-weight:400;font-size:11.5px;color:var(--texto-suave);">Disponível: <b>${disp(l)}</b> de ${l.quantidade}</div><button class="botao secundario pequeno" data-liv-todos="${l.id}" style="width:auto;margin-top:4px;font-size:11.5px;padding:2px 8px;">Entregar a todos</button></th>`).join('')}</tr></thead>
+        <tbody>${alunos.map(a => `<tr style="border-top:1px solid var(--borda);"><td style="padding:6px 10px;">${esc(a.nome)}</td>${livros.map(l => { const e = ativa(l.id, a.id); return `<td style="padding:6px 10px;"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-liv-aluno="${a.id}" data-liv-livro="${l.id}" ${e ? 'checked' : ''} style="width:16px;height:16px;" /> <span style="font-size:11.5px;color:var(--texto-suave);">${e ? esc(formatarDataBR(e.entregue_em)) : ''}</span></label></td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${livros.length + 1}" style="padding:14px;color:var(--texto-suave);">Nenhum estudante matriculado nesta turma.</td></tr>`}</tbody>
+      </table></div>
+    </div>`;
+  const msg = document.getElementById('msg-liv-entrega');
+  document.getElementById('liv-turma').addEventListener('change', (e) => { ESTADO.livrosTurma = e.target.value; livrosViewEntrega(alvo, elRaiz, ano, dados); });
+  alvo.querySelectorAll('[data-liv-aluno]').forEach(c => c.addEventListener('change', async () => {
+    const alunoId = c.dataset.livAluno, livroId = c.dataset.livLivro;
+    c.disabled = true;
+    if(c.checked){
+      const { data, error } = await supabase.from('livros_entregas').insert({ livro_id: livroId, aluno_id: alunoId, turma_id: turma.id }).select().single();
+      if(error){ c.checked = false; c.disabled = false; msg.innerHTML = `<div class="msg-erro" style="margin:8px 16px;">${esc(error.message)}</div>`; return; }
+      dados.entregas.push(data);
+    } else {
+      const e = ativa(livroId, alunoId);
+      const { error } = await supabase.from('livros_entregas').delete().eq('id', e.id);
+      if(error){ c.checked = true; c.disabled = false; msg.innerHTML = `<div class="msg-erro" style="margin:8px 16px;">${esc(error.message)}</div>`; return; }
+      dados.entregas = dados.entregas.filter(x => x.id !== e.id);
+    }
+    livrosViewEntrega(alvo, elRaiz, ano, dados);
+  }));
+  alvo.querySelectorAll('[data-liv-todos]').forEach(b => b.addEventListener('click', async () => {
+    const l = livros.find(x => x.id === b.dataset.livTodos);
+    const pend = alunos.filter(a => !ativa(l.id, a.id));
+    const qtd = Math.min(pend.length, disp(l));
+    if(!pend.length){ msg.innerHTML = '<div class="msg-ok" style="margin:8px 16px;">Todos já receberam este livro.</div>'; return; }
+    if(qtd <= 0){ msg.innerHTML = '<div class="msg-erro" style="margin:8px 16px;">Estoque esgotado para este livro.</div>'; return; }
+    if(qtd < pend.length && !confirm(`Só há ${qtd} exemplar(es) disponível(is) para ${pend.length} estudante(s). Entregar a ${qtd} (em ordem alfabética)?`)) return;
+    b.disabled = true;
+    const { data, error } = await supabase.from('livros_entregas').insert(pend.slice(0, qtd).map(a => ({ livro_id: l.id, aluno_id: a.id, turma_id: turma.id }))).select();
+    if(error){ b.disabled = false; msg.innerHTML = `<div class="msg-erro" style="margin:8px 16px;">${esc(error.message)}</div>`; return; }
+    dados.entregas.push(...data);
+    livrosViewEntrega(alvo, elRaiz, ano, dados);
+  }));
+  document.getElementById('liv-imprimir-lista').addEventListener('click', () => imprimirListaEntregaLivros(turma, livros, alunos, dados.entregas, ano));
+}
+
+function livrosViewSaldo(alvo, ano, dados){
+  const res = calcularSaldoLivros(ano, dados.livros, dados.entregas);
+  if(!res.length){ alvo.innerHTML = '<div class="painel"><p style="padding:16px;margin:0;color:var(--texto-suave);">Cadastre os livros primeiro (aba “Livros”).</p></div>'; return; }
+  const rotuloSaldo = (s) => s > 0 ? `<span style="color:#2E7D5B;font-weight:700;">Sobram ${s}</span>` : s < 0 ? `<span style="color:#B4432E;font-weight:700;">Faltam ${-s}</span>` : '<span style="font-weight:700;">Exato</span>';
+  alvo.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button class="botao terracota pequeno" id="liv-imprimir-saldo" style="width:auto;">🖨️ Imprimir saldo (1 página)</button></div>
+    <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 10px;">Considera os estudantes <b>matriculados</b> nas turmas de ${ano}. “Disponível” = estoque − entregues. “A entregar” = estudantes que ainda não receberam. Quando faltam livros, a falta é dividida entre as turmas na proporção do que cada uma ainda precisa receber.</p>
+    ${res.map(r => `<div class="painel" style="margin-bottom:12px;">
+      <div style="padding:10px 14px;border-bottom:1px solid var(--borda);display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <span><b>${esc(r.livro.nome)}</b> · ${esc(r.livro.serie)}${r.livro.editora ? ` <span style="color:var(--texto-suave);font-size:12px;">(${esc(r.livro.editora)})</span>` : ''}</span>
+        <span style="font-size:13px;">Estoque <b>${r.livro.quantidade}</b> · Entregues <b>${r.entreguesTotal}</b> · Disponível <b>${r.disponivel}</b> · A entregar <b>${r.aEntregarTotal}</b> · ${rotuloSaldo(r.saldo)}</span>
+      </div>
+      <div style="overflow:auto;"><table style="border-collapse:collapse;width:100%;font-size:13px;">
+        <thead><tr style="text-align:left;background:var(--areia-escura);"><th style="padding:6px 10px;">Turma</th><th style="padding:6px 10px;">Estudantes</th><th style="padding:6px 10px;">Já receberam</th><th style="padding:6px 10px;">A entregar</th><th style="padding:6px 10px;">Livros que faltam</th></tr></thead>
+        <tbody>${r.linhas.map(l => `<tr style="border-top:1px solid var(--borda);"><td style="padding:6px 10px;">${esc(l.turma.nome)} · ${esc(l.turma.turno)}</td><td style="padding:6px 10px;">${l.precisam}</td><td style="padding:6px 10px;">${l.entregues}</td><td style="padding:6px 10px;">${l.aEntregar}</td><td style="padding:6px 10px;">${l.falta ? `<b style="color:#B4432E;">${l.falta}</b>` : '<span style="color:#2E7D5B;">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" style="padding:10px;color:var(--texto-suave);">Nenhuma turma desta série em ' + ano + '.</td></tr>'}</tbody>
+      </table></div></div>`).join('')}`;
+  document.getElementById('liv-imprimir-saldo').addEventListener('click', () => imprimirSaldoLivros(ano, res));
+}
+
+function cabecalhoImpressaoLivros(titulo, subtitulo){
+  return `<div class="cab"><img src="${LOGO_PREFEITURA_URL}" alt="" /><div class="o">PREFEITURA DO MUNICÍPIO DO PAULISTA · SECRETARIA DE EDUCAÇÃO</div><div class="e">Escola Municipal Jaime Gonçalves Bold</div><div class="t">${titulo}</div>${subtitulo ? `<div class="s">${subtitulo}</div>` : ''}</div>`;
+}
+const CSS_IMPRESSAO_LIVROS = `
+  @page{ size:A4 portrait; margin:10mm; }
+  *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  body{ margin:0; font-family:Arial,Helvetica,sans-serif; color:#000; }
+  .cab{ text-align:center; line-height:1.3; margin-bottom:3mm; } .cab img{ height:13mm; display:block; margin:0 auto 1mm; }
+  .cab .o{ font-size:10px; font-weight:700; } .cab .e{ font-size:12px; font-weight:800; } .cab .t{ font-size:13px; font-weight:800; margin-top:2mm; } .cab .s{ font-size:11px; }
+  table{ border-collapse:collapse; width:100%; font-size:11px; } th,td{ border:0.25mm solid #000; padding:1.2mm 2mm; text-align:left; } th{ background:#ddd; }
+  td.c,th.c{ text-align:center; } tr:nth-child(even) td{ background:#f1f1f1; } .rod{ font-size:9px; text-align:center; margin-top:3mm; }`;
+
+function imprimirListaEntregaLivros(turma, livros, alunos, entregas, ano){
+  const janela = window.open('', '_blank');
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  const ativa = (livroId, alunoId) => entregas.find(e => e.livro_id === livroId && e.aluno_id === alunoId && !e.devolvido_em);
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Entrega de livros ${esc(turma.nome)}</title><style>${CSS_IMPRESSAO_LIVROS} td.ass{ width:${livros.length > 2 ? 38 : 52}mm; }</style></head><body>
+    ${cabecalhoImpressaoLivros('LISTA DE ENTREGA DE LIVROS DIDÁTICOS — ' + ano, `${esc(turma.nome)} · ${esc(turma.turno)}`)}
+    <table><thead><tr><th class="c" style="width:8mm;">Nº</th><th>Estudante</th>${livros.map(l => `<th class="c">${esc(l.nome)}<br/><span style="font-weight:400;font-size:9px;">${esc(l.editora || '')}</span></th>`).join('')}<th>Assinatura do responsável</th></tr></thead>
+    <tbody>${alunos.map((a, i) => `<tr><td class="c">${i + 1}</td><td>${esc(a.nome)}</td>${livros.map(l => { const e = ativa(l.id, a.id); return `<td class="c">${e ? '✔ ' + esc(formatarDataBR(e.entregue_em)) : '☐'}</td>`; }).join('')}<td class="ass"></td></tr>`).join('')}</tbody></table>
+    <div class="rod">Emitido em ${esc(formatarDataBR(hojeISO()))}</div>
+    <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`);
+  janela.document.close(); janela.focus();
+}
+
+function imprimirSaldoLivros(ano, res){
+  const janela = window.open('', '_blank');
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  const linhas = [];
+  res.forEach(r => {
+    const resumo = r.saldo > 0 ? `Sobram ${r.saldo}` : r.saldo < 0 ? `Faltam ${-r.saldo}` : 'Exato';
+    linhas.push(`<tr style="font-weight:700;background:#e6e6e6;"><td colspan="2">${esc(r.livro.nome)} · ${esc(r.livro.serie)}</td><td class="c">${r.livro.quantidade}</td><td class="c">${r.entreguesTotal}</td><td class="c">${r.disponivel}</td><td class="c">${r.aEntregarTotal}</td><td class="c">${resumo}</td></tr>`);
+    r.linhas.forEach(l => linhas.push(`<tr><td></td><td>${esc(l.turma.nome)} · ${esc(l.turma.turno)} <span style="font-size:9.5px;">(${l.precisam} estud.)</span></td><td class="c"></td><td class="c">${l.entregues}</td><td class="c"></td><td class="c">${l.aEntregar}</td><td class="c">${l.falta ? 'Faltam ' + l.falta : '—'}</td></tr>`));
+  });
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Saldo de livros ${ano}</title><style>${CSS_IMPRESSAO_LIVROS} body{ font-size:var(--fs,11px); } table{ font-size:var(--fs,10px); } th,td{ padding:0.6mm 1.6mm; }</style></head><body><div id="pag">
+    ${cabecalhoImpressaoLivros('SALDO DE LIVROS DIDÁTICOS POR TURMA — ' + ano, '')}
+    <table><thead><tr><th colspan="2">Livro / Turma</th><th class="c">Estoque</th><th class="c">Entregues</th><th class="c">Disponível</th><th class="c">A entregar</th><th class="c">Saldo / faltam</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+    <div class="rod">Considera estudantes matriculados. A falta por turma é distribuída proporcionalmente ao que cada turma ainda precisa receber. Emitido em ${esc(formatarDataBR(hojeISO()))}</div></div>
+    <script>window.onload=function(){ var p=document.getElementById('pag'), max=277*96/25.4, fs=10; while(p.scrollHeight>max && fs>5){ fs-=0.25; document.documentElement.style.setProperty('--fs', fs+'px'); } setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`);
+  janela.document.close(); janela.focus();
+}
+
 function renderizarCadastro(el){
   const podeDiasLetivos = ESTADO.perfil.role === 'admin' || ESTADO.perfil.role === 'secretaria';
   if(ESTADO.subCadastro === 'dias_letivos' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'renovacao' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
+  if(ESTADO.subCadastro === 'livros' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   const podeBimestres = ['admin','secretaria','coordenacao'].includes(ESTADO.perfil.role);
   if(ESTADO.subCadastro === 'bimestres' && !podeBimestres) ESTADO.subCadastro = 'alunos';
   const abas = [
@@ -1506,6 +1756,7 @@ function renderizarCadastro(el){
     ...(podeBimestres ? [{ id:'bimestres', label:'Bimestres' }] : []),
     { id:'arquivo_morto', label:'Arquivo Inativo' },
     ...(podeDiasLetivos ? [{ id:'renovacao', label:'Renovação de Matrícula' }] : []),
+    ...(podeDiasLetivos ? [{ id:'livros', label:'Livros Didáticos' }] : []),
   ];
   const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subCadastro===a.id?'ativa':''}" data-aba="${a.id}">${a.label}</button>`).join('');
   el.innerHTML = `<div class="subtabs">${barra}</div><div id="conteudo-cadastro"></div>`;
@@ -1519,6 +1770,7 @@ function renderizarCadastro(el){
   else if(ESTADO.subCadastro === 'bimestres' && podeBimestres) renderizarBimestres(alvo);
   else if(ESTADO.subCadastro === 'arquivo_morto') renderizarArquivoMorto(alvo);
   else if(ESTADO.subCadastro === 'renovacao' && podeDiasLetivos) renderizarRenovacaoMatricula(alvo);
+  else if(ESTADO.subCadastro === 'livros' && podeDiasLetivos) renderizarLivros(alvo);
   else renderizarAlunos(alvo);
 }
 
