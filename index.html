@@ -1815,6 +1815,50 @@ function selectSimNao(id, valorAtual){
   </select>`;
 }
 
+// Mudança de turma dentro da mesma série (ex.: 7º ANO A → 7º ANO B), com histórico.
+async function abrirModalMudarTurma(a, aoConcluir){
+  const atual = ESTADO.turmas.find(t => t.id === a.turma_id);
+  if(!atual){ alert('O estudante não está em uma turma.'); return; }
+  const serie = extrairSerie(atual.nome);
+  const opcoes = ESTADO.turmas.filter(t => t.id !== atual.id && t.ano_letivo === atual.ano_letivo && extrairSerie(t.nome) === serie)
+    .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+  const { data: hist } = await supabase.from('mudancas_turma_aluno').select('turma_origem_nome, turma_destino_nome, data_mudanca, motivo, feito_por_nome, feito_em').eq('aluno_id', a.id).order('feito_em', { ascending: false });
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  modal.innerHTML = `
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-topo"><h3>Mudar de turma — ${esc(a.nome)}</h3><button data-fechar>✕</button></div>
+      <p style="font-size:13px;margin:0 0 10px;"><b>Turma atual:</b> ${esc(atual.nome)} · ${esc(atual.turno)} (${atual.ano_letivo})</p>
+      ${opcoes.length ? `
+      <div id="msg-mudar-turma-modal"></div>
+      <form id="form-mudar-turma">
+        <div class="campo"><label>Nova turma (mesma série)</label>
+          <select id="mt-destino">${opcoes.map(t => `<option value="${t.id}">${esc(t.nome)} · ${esc(t.turno)}</option>`).join('')}</select></div>
+        <div class="campo"><label>Data da mudança</label><input type="date" id="mt-data" value="${hojeISO()}" /></div>
+        <div class="campo"><label>Motivo (opcional)</label><input type="text" id="mt-motivo" placeholder="Ex.: mudança de turno a pedido da família" /></div>
+        <p style="font-size:12px;color:var(--texto-suave);margin:0 0 10px;">A mudança só vale para turmas da mesma série e do mesmo ano letivo. Os resultados do Conselho de Classe acompanham o estudante; faltas e notas já lançadas continuam registradas na turma onde aconteceram. Tudo fica no histórico.</p>
+        <button class="botao terracota" type="submit" id="btn-mudar-turma-ok">Mudar de turma</button>
+      </form>` : `<p style="font-size:13.5px;">Não há outra turma de <b>${esc(serie)}</b> em ${atual.ano_letivo} para onde mudar.</p>`}
+      ${hist && hist.length ? `<div style="margin-top:14px;border-top:1px solid var(--borda);padding-top:8px;font-size:12.5px;"><b>Histórico de mudanças</b>${hist.map(h => `<div style="padding:3px 0;color:var(--texto-suave);">${esc(formatarDataBR(h.data_mudanca))}: ${esc(h.turma_origem_nome)} → ${esc(h.turma_destino_nome)}${h.motivo ? ' — ' + esc(h.motivo) : ''} <span style="font-size:11.5px;">(por ${esc(h.feito_por_nome || '—')})</span></div>`).join('')}</div>` : ''}
+    </div>`;
+  document.body.appendChild(modal);
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', () => modal.remove()));
+  modal.addEventListener('click', (e) => { if(e.target === modal) modal.remove(); });
+  modal.querySelector('#form-mudar-turma')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const destId = modal.querySelector('#mt-destino').value;
+    const dest = ESTADO.turmas.find(t => t.id === destId);
+    if(!confirm(`Mudar ${a.nome} de ${atual.nome} (${atual.turno}) para ${dest.nome} (${dest.turno})?`)) return;
+    const btn = modal.querySelector('#btn-mudar-turma-ok'); btn.disabled = true; btn.textContent = 'Mudando…';
+    const { error } = await supabase.rpc('mudar_turma_aluno', { p_aluno: a.id, p_turma_destino: destId, p_data: modal.querySelector('#mt-data').value || null, p_motivo: modal.querySelector('#mt-motivo').value.trim() || null });
+    if(error){ modal.querySelector('#msg-mudar-turma-modal').innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; btn.disabled = false; btn.textContent = 'Mudar de turma'; return; }
+    a.turma_id = destId;
+    const noEstado = ESTADO.alunos.find(x => x.id === a.id); if(noEstado) noEstado.turma_id = destId;
+    modal.remove();
+    if(aoConcluir) aoConcluir(dest);
+  });
+}
+
 async function abrirModalAluno(a){
   const editando = !!a;
   let nomeMaeAtual = '', telMaeAtual = '', profissaoMaeAtual = '', cpfMaeAtual = '', rgMaeAtual = '';
@@ -1897,7 +1941,9 @@ async function abrirModalAluno(a){
             </select>
           </div>
           <div class="campo"><label>CPF *</label><input type="text" id="ed-cpf" value="${v('cpf')}" required /><span id="msg-cpf" style="font-size:12px;color:var(--erro);"></span></div>
-          <div class="campo"><label>Turma</label><select id="ed-turma"><option value="">Sem turma</option>${opcoesTurma}</select></div>
+          <div class="campo"><label>Turma</label><select id="ed-turma"><option value="">Sem turma</option>${opcoesTurma}</select>
+            ${editando && a.turma_id && ['admin','secretaria'].includes(ESTADO.perfil.role) ? `<a href="#" id="btn-mudar-turma" style="font-size:12.5px;display:inline-block;margin-top:5px;color:var(--terracota-escuro);font-weight:600;">🔁 Mudar de turma (mesma série, A ↔ B)</a><div id="msg-mudar-turma" style="font-size:12.5px;margin-top:3px;"></div>` : ''}
+          </div>
           <div class="campo"><label>Situação</label>
             <select id="ed-situacao">
               <option value="matriculado" ${vd('situacao')==='matriculado'?'selected':''}>Matriculado</option>
@@ -2078,6 +2124,14 @@ async function abrirModalAluno(a){
   });
   document.getElementById('ed-aee').addEventListener('change', (e) => {
     document.getElementById('bloco-cids-aee').style.display = e.target.checked ? '' : 'none';
+  });
+  document.getElementById('btn-mudar-turma')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    abrirModalMudarTurma(a, (novaTurma) => {
+      const sel = document.getElementById('ed-turma'); if(sel) sel.value = novaTurma.id;
+      const m = document.getElementById('msg-mudar-turma');
+      if(m) m.innerHTML = `<span style="color:#2E7D5B;">✔ Mudança registrada: agora na turma ${esc(novaTurma.nome)} · ${esc(novaTurma.turno)}.</span>`;
+    });
   });
   document.getElementById('ed-situacao').addEventListener('change', (e) => {
     document.getElementById('aviso-arquivo-inativo').style.display = e.target.value === 'transferido' ? '' : 'none';
