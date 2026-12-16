@@ -9952,9 +9952,9 @@ async function renderizarBancoHistorico(conteudo, elPai, contexto){
   };
   const linhaRegistro = (r) => `
     <tr>
-      <td>${r.ano_civil}</td>
-      <td>${esc(r.serie || '—')}</td>
-      <td>${esc(r.unidade_ensino || '—')}</td>
+      <td style="white-space:nowrap;">${r.ano_civil}</td>
+      <td style="white-space:nowrap;">${esc(r.serie || '—')}</td>
+      <td style="white-space:nowrap;">${esc(r.unidade_ensino || '—')}</td>
       <td>${r.nao_preenchido ? '<span class="pill cinza">NÃO PREENCHIDO</span>' : (r.progressao ? r.progressao.toUpperCase() : '—')}${(() => { const f = historicoCamposFaltando(r); return f.length ? `<div style="margin-top:4px;font-size:11.5px;color:var(--erro);font-weight:600;">⚠ Incompleto — sai tracejado no histórico. Falta: ${esc(f.join(', '))}</div>` : ''; })()}</td>
       ${botoesAno(r)}
     </tr>${linhaMedias(r)}`;
@@ -9965,8 +9965,8 @@ async function renderizarBancoHistorico(conteudo, elPai, contexto){
     if(n <= limiteSerie){
       linhas += `
     <tr>
-      <td>${estimarAno(n)}</td>
-      <td>${n}º ANO</td>
+      <td style="white-space:nowrap;">${estimarAno(n)}</td>
+      <td style="white-space:nowrap;">${n}º ANO</td>
       <td colspan="2"><span style="color:var(--texto-suave);">Ainda não preenchido</span></td>
       <td><button class="botao terracota pequeno" data-preencher-serie="${n}" style="width:auto;padding:4px 10px;">Preencher</button></td>
     </tr>`;
