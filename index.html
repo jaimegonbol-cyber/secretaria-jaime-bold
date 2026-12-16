@@ -260,6 +260,7 @@
   @keyframes girar{to{transform:rotate(360deg);}}
 
   .btn-sair-mobile{display:none;}
+  .btn-filhos-mobile{display:none;}
   .btn-voltar-painel{
     position:sticky;top:0;z-index:20;display:inline-flex;align-items:center;gap:6px;
     background:white;border:1px solid var(--borda);border-radius:99px;padding:7px 14px;
@@ -281,6 +282,11 @@
       background:var(--erro);color:#fff;border:none;border-radius:99px;
       padding:8px 16px;font-size:13px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.25);
       cursor:pointer;
+    }
+    .btn-filhos-mobile.visivel{
+      display:block;position:fixed;top:10px;right:84px;z-index:50;text-decoration:none;
+      background:#15325C;color:#fff;border-radius:99px;padding:8px 14px;font-size:13px;font-weight:700;
+      box-shadow:0 2px 8px rgba(0,0,0,.25);
     }
   }
   .tabela-diario{font-size:13px;}
@@ -500,7 +506,7 @@ function renderizarDesafioMFA(){
     </div>
   </div>`;
   document.getElementById('mfa-codigo').focus();
-  document.getElementById('btn-mfa-sair').addEventListener('click', () => supabase.auth.signOut());
+  document.getElementById('btn-mfa-sair').addEventListener('click', () => supabase.auth.signOut({ scope: 'local' }));
   document.getElementById('form-mfa').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('btn-mfa'); const msg = document.getElementById('msg-mfa');
@@ -677,7 +683,7 @@ function renderizarSemAcesso(){
       <button class="botao secundario" id="btn-sair">Sair</button>
     </div>
   </div>`;
-  document.getElementById('btn-sair').addEventListener('click', () => supabase.auth.signOut());
+  document.getElementById('btn-sair').addEventListener('click', () => supabase.auth.signOut({ scope: 'local' }));
 }
 
 // ---------------------------------------------------------------
@@ -823,20 +829,28 @@ function renderizarApp(){
       ${nav}
       <div class="rodape">
         <div class="usuario">${esc(ESTADO.perfil.nome)}<span class="tag-papel">${rotuloPapel(ESTADO.perfil.role)}</span></div>
+        <a id="btn-meus-filhos" href="${esc(portalUrlApp())}" style="padding:0;color:#fff;font-weight:700;display:none;margin-bottom:10px;cursor:pointer;">👪 Meus filhos (app dos responsáveis)</a>
         <a id="btn-trocar-senha" style="padding:0;color:#9FC0B7;display:block;margin-bottom:10px;">Trocar senha</a>
         <a id="btn-mfa" style="padding:0;color:#9FC0B7;display:block;margin-bottom:10px;cursor:pointer;">Verificação em 2 etapas</a>
         <button id="btn-sair-app" class="botao" style="width:auto;padding:7px 16px;font-size:13px;background:var(--erro);color:#fff;">Sair</button>
       </div>
     </nav>
+    <a id="btn-filhos-mobile" class="btn-filhos-mobile" href="${esc(portalUrlApp())}">👪 Meus filhos</a>
     <button id="btn-sair-mobile" class="btn-sair-mobile" title="Sair">Sair</button>
     <main class="principal" id="principal"></main>
   </div>`;
   document.querySelectorAll('.nav a[data-pagina]').forEach(a => {
     a.addEventListener('click', () => { ESTADO.pagina = a.dataset.pagina; renderizarApp(); });
   });
-  document.getElementById('btn-sair-app').addEventListener('click', () => supabase.auth.signOut());
-  document.getElementById('btn-sair-mobile').addEventListener('click', () => { if(confirm('Sair do aplicativo?')) supabase.auth.signOut(); });
+  document.getElementById('btn-sair-app').addEventListener('click', () => supabase.auth.signOut({ scope: 'local' }));
+  document.getElementById('btn-sair-mobile').addEventListener('click', () => { if(confirm('Sair do aplicativo?')) supabase.auth.signOut({ scope: 'local' }); });
   document.getElementById('btn-trocar-senha').addEventListener('click', abrirModalTrocarSenha);
+  supabase.rpc('portal_tenho_acesso').then(({ data }) => {
+    if(data === true){
+      const a = document.getElementById('btn-meus-filhos'); if(a) a.style.display = 'block';
+      const m = document.getElementById('btn-filhos-mobile'); if(m) m.classList.add('visivel');
+    }
+  });
   document.getElementById('btn-mfa').addEventListener('click', abrirModalMFA);
 
   const principal = document.getElementById('principal');
@@ -1804,7 +1818,8 @@ function appRespAcessos(alvo){
       <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 6px;">${linhas.length} responsável(is)${linhas.length >= 300 ? ' (mostrando os 300 primeiros — refine a busca)' : ''} · ${Object.entries(resumo).map(([s, n]) => `${PORTAL_STATUS[s]?.[0] || ''} ${n}`).join(' · ')}</p>
       <div class="painel" style="overflow-x:auto;"><table><thead><tr><th>Responsável</th><th>Estudante(s)</th><th>E-mail</th><th>Situação</th><th></th></tr></thead><tbody>
       ${linhas.map(r => {
-        const [ico, txt] = PORTAL_STATUS[r.status] || ['', r.status];
+        const [ico, txt0] = PORTAL_STATUS[r.status] || ['', r.status];
+        const txt = (r.status === 'ativo' && r.tipo_acesso === 'funcionario') ? `Acesso ativo — pelo login de funcionário (${r.funcionario_nome || ''})` : txt0;
         const extra = r.status === 'codigo_pendente' && r.codigo_expira ? ` até ${new Date(r.codigo_expira).toLocaleDateString('pt-BR')}` : (r.status === 'ativo' && r.ultimo_acesso ? ` · último acesso ${new Date(r.ultimo_acesso).toLocaleDateString('pt-BR')}` : '');
         return `<tr data-resp="${r.id}">
           <td style="min-width:160px;"><b>${esc(r.nome)}</b>${r.telefone ? `<div style="font-size:11.5px;color:var(--texto-suave);">${esc(r.telefone)}</div>` : ''}</td>
@@ -1813,6 +1828,7 @@ function appRespAcessos(alvo){
           <td style="font-size:12.5px;">${ico} ${esc(txt)}${esc(extra)}</td>
           <td style="white-space:nowrap;">
             <button class="botao terracota pequeno ar-gerar" style="width:auto;" ${r.email ? '' : 'disabled'}>🔑 Gerar código</button>
+            ${(r.status !== 'ativo' || r.tipo_acesso === 'funcionario') ? `<button class="botao secundario pequeno ar-vincular" style="width:auto;" title="Para quem já é funcionário(a) da escola: usa o mesmo login, sem código">🔗 Vincular a funcionário</button>` : ''}
             ${r.status === 'ativo' ? `<button class="botao secundario pequeno ar-revogar" style="width:auto;">Revogar</button>` : ''}
           </td></tr>`;
       }).join('')}
@@ -1837,6 +1853,7 @@ function appRespAcessos(alvo){
         appRespModalCodigo(reg, codigo);
         await carregar();
       });
+      tr.querySelector('.ar-vincular')?.addEventListener('click', () => appRespModalVincular(reg, carregar));
       tr.querySelector('.ar-revogar')?.addEventListener('click', async () => {
         if(!confirm(`Revogar o acesso de ${reg.nome} ao app? Ele deixa de ver os dados até receber um novo código.`)) return;
         const { error: e3 } = await supabase.rpc('portal_revogar', { p_responsavel: id });
@@ -1849,6 +1866,35 @@ function appRespAcessos(alvo){
   document.getElementById('ar-turma').addEventListener('change', carregar);
   document.getElementById('ar-busca').addEventListener('keydown', (e) => { if(e.key === 'Enter') carregar(); });
   carregar();
+}
+
+async function appRespModalVincular(reg, aoConcluir){
+  const { data: funcs, error } = await supabase.rpc('portal_funcionarios_listar');
+  if(error){ alert(error.message); return; }
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  modal.innerHTML = `
+    <div class="modal" style="max-width:480px;">
+      <div class="modal-topo"><h3>Vincular a funcionário(a)</h3><button data-fechar>✕</button></div>
+      <p style="font-size:13px;margin:0 0 10px;">Responsável: <b>${esc(reg.nome)}</b><br>Estudante(s): ${esc((reg.estudantes || []).map(e => e.nome).join('; '))}</p>
+      <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 10px;">O(a) funcionário(a) escolhido(a) passa a ver os dados <b>só desse(s) estudante(s)</b> no app dos responsáveis, usando o <b>mesmo login</b> do sistema (sem código). Isso não muda as permissões dele(a) na secretaria.</p>
+      <div class="campo"><label>Funcionário(a) (usuário do sistema)</label>
+        <select id="vf-user"><option value="">Selecione…</option>${(funcs || []).map(f => `<option value="${f.id}">${esc(f.nome)} — ${esc(f.email || '')}</option>`).join('')}</select></div>
+      <div id="vf-msg"></div>
+      <button class="botao terracota" id="vf-ok">Vincular</button>
+    </div>`;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelector('[data-fechar]').addEventListener('click', fechar);
+  modal.addEventListener('click', (e) => { if(e.target === modal) fechar(); });
+  modal.querySelector('#vf-ok').addEventListener('click', async (ev) => {
+    const uid = modal.querySelector('#vf-user').value;
+    if(!uid){ modal.querySelector('#vf-msg').innerHTML = `<div class="msg-erro">Selecione o(a) funcionário(a).</div>`; return; }
+    ev.currentTarget.disabled = true;
+    const { error: e2 } = await supabase.rpc('portal_vincular_funcionario', { p_responsavel: reg.id, p_user: uid });
+    if(e2){ modal.querySelector('#vf-msg').innerHTML = `<div class="msg-erro">${esc(e2.message)}</div>`; ev.currentTarget.disabled = false; return; }
+    fechar(); await aoConcluir();
+  });
 }
 
 function appRespModalCodigo(reg, codigo){

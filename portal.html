@@ -41,7 +41,10 @@
 <body>
 <header>
   <div><b>Escola Municipal Jaime Gonçalves Bold</b><span id="sub">Aplicativo dos responsáveis</span></div>
-  <button class="link oculto" id="sair" style="color:#fff;">Sair</button>
+  <div style="display:flex;gap:14px;align-items:center;">
+    <a class="link oculto" id="ir-secretaria" href="./" style="color:#fff;font-weight:700;">Secretaria</a>
+    <button class="link oculto" id="sair" style="color:#fff;">Sair</button>
+  </div>
 </header>
 <main id="app"></main>
 
@@ -74,7 +77,7 @@ if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch
 
 // ---- telas ----
 function telaLogin(msgOk){
-  btnSair.classList.add('oculto');
+  btnSair.classList.add('oculto'); document.getElementById('ir-secretaria').classList.add('oculto');
   app.innerHTML = `
     <div id="instalar" class="cartao oculto"></div>
     <div class="cartao">
@@ -139,11 +142,12 @@ async function carregar(){
   if(!sess.session){ telaLogin(); return; }
   const { data, error } = await supabase.rpc('portal_eu');
   if(error || !data){
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     telaLogin(); document.getElementById('msg').innerHTML = '<div class="erro">Seu acesso não está ativo. Procure a secretaria da escola.</div>'; return;
   }
   estado.dados = data; estado.aluno = estado.aluno && data.estudantes.some(e => e.id === estado.aluno) ? estado.aluno : (data.estudantes[0] || {}).id;
   btnSair.classList.remove('oculto');
+  document.getElementById('ir-secretaria').classList.toggle('oculto', !data.funcionario);
   telaPrincipal();
 }
 
@@ -175,7 +179,7 @@ function telaPrincipal(){
 async function chamar(nome, args){
   const { data, error } = await supabase.rpc(nome, args);
   if(error){
-    if(/jwt|auth|permission|Sem permiss/i.test(error.message || '')){ await supabase.auth.signOut(); telaLogin(); return null; }
+    if(/jwt|auth|permission|Sem permiss/i.test(error.message || '')){ await supabase.auth.signOut({ scope: 'local' }); telaLogin(); return null; }
     throw error;
   }
   return data;
@@ -226,7 +230,7 @@ async function viewAvisos(alvo){
   alvo.innerHTML = a.length ? a.map(x => '<div class="cartao aviso"><b>' + esc(x.titulo) + '</b><div style="white-space:pre-wrap;margin-top:4px;">' + esc(x.texto) + '</div><small>' + fmtData(x.data) + '</small></div>').join('') : '<div class="cartao suave">Nenhum aviso no momento.</div>';
 }
 
-btnSair.onclick = async () => { await supabase.auth.signOut(); estado = { dados: null, aluno: null, aba: 'frequencia' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
+btnSair.onclick = async () => { await supabase.auth.signOut({ scope: 'local' }); estado = { dados: null, aluno: null, aba: 'frequencia' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
 supabase.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_OUT' && !estado.dados) return; });
 carregar();
 </script>
