@@ -686,7 +686,7 @@ function renderizarSemAcesso(){
 async function carregarDadosBase(){
   const [{ data: turmas }, { data: alunos }, { data: funcionarios }, { data: funcoesCargos }] = await Promise.all([
     supabase.from('turmas').select('*').order('nome'),
-    supabase.from('alunos').select('*, turmas(nome, turno, ensino)').order('nome'),
+    supabase.from('alunos').select('*, turmas!alunos_turma_id_fkey(nome, turno, ensino)').order('nome'),
     supabase.from('funcionarios').select('*').order('nome'),
     supabase.from('funcoes_cargos').select('*').eq('ativo', true).order('nome'),
   ]);
