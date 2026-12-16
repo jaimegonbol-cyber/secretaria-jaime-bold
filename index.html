@@ -7617,6 +7617,7 @@ function abrirModalResetarSenha(perfil, elPai){
         body: JSON.stringify({ user_id: perfil.id, nova_senha: novaSenha }),
       });
       const resultado = await resp.json();
+      if(resp.status === 401){ throw new Error('Sua sessão expirou. Clique em Sair, entre novamente (com o código de verificação, se houver) e repita o procedimento.'); }
       if(!resp.ok){ throw new Error(resultado.error || 'Erro ao resetar a senha.'); }
       msg.innerHTML = `<div class="msg-ok">Senha alterada com sucesso.</div>`;
       setTimeout(() => modal.remove(), 1200);
