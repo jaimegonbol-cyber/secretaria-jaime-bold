@@ -318,6 +318,28 @@
       box-shadow:0 2px 8px rgba(0,0,0,.25);
     }
   }
+  .tab-oc td, .tab-oc th{white-space:nowrap;}
+  .tab-oc td.oc-corta{max-width:300px;overflow:hidden;text-overflow:ellipsis;}
+  .tab-oc td.oc-tipo{max-width:240px;overflow:hidden;text-overflow:ellipsis;}
+  .tab-oc td.oc-acoes .botao{padding:3px 8px !important;font-size:12px;}
+  @media (max-width:1500px) and (min-width:761px){ .tab-oc .oc-reg, .tab-oc th.oc-reg{display:none;} .tab-oc td.oc-acoes .bt{display:none;} .tab-oc td.oc-corta{max-width:260px;} }
+  @media (max-width:760px){
+    .principal{overflow-x:hidden;}
+    .tab-oc thead{display:none;}
+    .tab-oc tr.linha-ocorrencia-geral td{background:transparent !important;}
+    .tab-oc tr.linha-ocorrencia-geral:nth-child(even){background:#EDEBE4;}
+    .tab-oc tr.linha-ocorrencia-geral .oc-reg{display:block !important;}
+    .tab-oc, .tab-oc tbody{display:block;width:100%;}
+    .tab-oc tr.linha-ocorrencia-geral{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:10px 12px;border-bottom:1px solid var(--borda);}
+    .tab-oc tr.linha-ocorrencia-geral td{display:block;padding:0;border:0;max-width:none !important;white-space:normal;}
+    .tab-oc td.oc-estudante{grid-column:1/2;font-weight:700;font-size:14px;white-space:nowrap !important;overflow:hidden;text-overflow:ellipsis;}
+    .tab-oc td.oc-data{grid-column:2/3;grid-row:1;font-size:12px;color:var(--texto-suave);text-align:right;}
+    .tab-oc td.oc-turma{grid-column:1/-1;font-size:12.5px;color:var(--texto-suave);}
+    .tab-oc td.oc-tipo{grid-column:1/-1;font-size:13px;white-space:nowrap !important;overflow:hidden;text-overflow:ellipsis;}
+    .tab-oc td.oc-reg{grid-column:1/-1;font-size:12px;color:var(--texto-suave);}
+    .tab-oc td.oc-pres{grid-column:1/-1;}
+    .tab-oc td.oc-acoes{grid-column:1/-1;display:flex !important;flex-wrap:wrap;gap:6px;margin-top:4px;}
+  }
   .tabela-diario{font-size:13px;}
   .tabela-diario tbody td{padding:2px 8px;line-height:1.2;}
   .tabela-diario thead th{padding:6px 8px;}
@@ -11545,16 +11567,16 @@ async function carregarVisaoGeralOcorrencias(conteudo, elPai){
   const linhasLista = registros.length
     ? registros.map(r => `
         <tr class="linha-ocorrencia-geral" data-busca="${esc((r.aluno?.nome||'').toLowerCase())}">
-          <td>${fmtData(r.data)}</td>
-          <td>${esc(r.aluno?.nome || 'Estudante removido')}</td>
-          <td>${esc(nomeTurma(r.aluno_id))}</td>
-          <td>${esc(resumoTipos(r))}</td>
-          <td>${esc(r.registrado?.nome || '—')}</td>
-          <td>${r.presenca_responsavel_confirmada ? '<span style="color:#2E7D5B;font-size:12px;">✅ Confirmada</span>' : '<span style="color:#D98A1F;font-size:12px;">⏳ Pendente</span>'}</td>
-          <td style="white-space:nowrap;">
-            ${!r.presenca_responsavel_confirmada ? `<button class="botao secundario pequeno" style="width:auto;padding:4px 10px;color:#2E7D5B;border-color:#2E7D5B;" data-confirmar-presenca-geral="${r.id}">✅ Confirmar</button>` : ''}
-            <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-ver-aluno-ocorrencia="${r.aluno_id}">Ver estudante</button>
-            <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-imprimir-ficha-geral="${r.id}">Imprimir</button>
+          <td class="oc-data">${fmtData(r.data)}</td>
+          <td class="oc-estudante oc-corta" title="${esc(r.aluno?.nome || '')}">${esc(r.aluno?.nome || 'Estudante removido')}</td>
+          <td class="oc-turma">${esc(nomeTurma(r.aluno_id))}</td>
+          <td class="oc-tipo" title="${esc(resumoTipos(r))}">${esc(resumoTipos(r))}</td>
+          <td class="oc-reg oc-corta" title="${esc(r.registrado?.nome || '')}">${esc(r.registrado?.nome || '—')}</td>
+          <td class="oc-pres">${r.presenca_responsavel_confirmada ? '<span style="color:#2E7D5B;font-size:12px;">✅ Confirmada</span>' : '<span style="color:#D98A1F;font-size:12px;">⏳ Pendente</span>'}</td>
+          <td class="oc-acoes" style="white-space:nowrap;">
+            ${!r.presenca_responsavel_confirmada ? `<button class="botao secundario pequeno" style="width:auto;padding:4px 10px;color:#2E7D5B;border-color:#2E7D5B;" data-confirmar-presenca-geral="${r.id}" title="Confirmar presença">✅<span class="bt"> Confirmar</span></button>` : ''}
+            <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-ver-aluno-ocorrencia="${r.aluno_id}" title="Ver estudante">👁️<span class="bt"> Ver estudante</span></button>
+            <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-imprimir-ficha-geral="${r.id}" title="Imprimir ficha">🖨️<span class="bt"> Imprimir</span></button>
           </td>
         </tr>`).join('')
     : `<tr><td colspan="7" style="color:var(--texto-suave);font-size:13px;text-align:center;padding:16px;">Nenhuma ocorrência encontrada.</td></tr>`;
@@ -11576,7 +11598,7 @@ async function carregarVisaoGeralOcorrencias(conteudo, elPai){
       <h3 style="margin:0;">Lista de ocorrências${ESTADO.ocorrenciasTurmaId ? ' — ' + esc(ESTADO.turmas.find(t=>t.id===ESTADO.ocorrenciasTurmaId)?.nome || '') : ''}</h3>
       <div class="campo" style="margin:0;min-width:220px;"><input type="text" id="oc-busca-geral" placeholder="Buscar por nome do estudante…" /></div>
     </div>
-    <div style="overflow-x:auto;"><table><thead><tr><th>Data</th><th>Estudante</th><th>Turma</th><th>Tipo</th><th>Registrado por</th><th>Presença</th><th class="col-acoes"></th></tr></thead><tbody id="oc-lista-geral">${linhasLista}</tbody></table></div>`;
+    <div style="overflow-x:auto;"><table class="tab-oc"><thead><tr><th>Data</th><th>Estudante</th><th>Turma</th><th>Tipo</th><th class="oc-reg">Registrado por</th><th>Presença</th><th class="col-acoes"></th></tr></thead><tbody id="oc-lista-geral">${linhasLista}</tbody></table></div>`;
 
   conteudo.querySelectorAll('[data-confirmar-presenca-geral]').forEach(b => {
     b.addEventListener('click', () => confirmarPresencaResponsavelOcorrencia(b.dataset.confirmarPresencaGeral, () => carregarVisaoGeralOcorrencias(conteudo, elPai)));
