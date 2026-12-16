@@ -204,6 +204,30 @@
   .grade-graficos > .caixa-grafico{min-width:0;}
   .caixa-grafico{padding:10px 12px 4px;}
   .caixa-grafico h4{font-size:14px;color:var(--texto-suave);font-weight:700;margin:0 0 8px;text-transform:uppercase;letter-spacing:.02em;overflow-wrap:break-word;}
+  .saudacao-inicio{margin:0 0 10px;}
+  .saudacao-inicio h2{margin:0;font-size:22px;color:var(--verde-escuro);}
+  .saudacao-inicio p{margin:2px 0 0;color:var(--texto-suave);font-size:13.5px;}
+  .atalhos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 12px;}
+  .atalho{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:84px;padding:10px 6px;background:#fff;border:1px solid var(--borda);border-radius:12px;box-shadow:var(--sombra);cursor:pointer;font-weight:700;font-size:13.5px;color:var(--texto);text-align:center;line-height:1.2;}
+  .atalho .ic{font-size:26px;line-height:1;}
+  .atalho:hover{border-color:#15325C;}
+  .contadores{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px;}
+  .contador{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1.5px solid var(--borda);background:#fff;cursor:pointer;text-align:left;}
+  .contador .n{font-size:26px;font-weight:800;line-height:1;min-width:34px;text-align:center;}
+  .contador .l{font-size:12.5px;font-weight:700;line-height:1.2;color:var(--texto);}
+  .contador.ok{border-color:#2E7D5B;} .contador.ok .n{color:#2E7D5B;}
+  .contador.alerta{border-color:#D98A1F;background:#FFF7E8;} .contador.alerta .n{color:#B4791F;}
+  .contador.critico{border-color:#B4432E;background:#FBE9E6;} .contador.critico .n{color:#B4432E;}
+  .lista-turmas-prof{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;}
+  .turma-prof{padding:12px;border:1px solid var(--borda);border-radius:12px;background:#fff;cursor:pointer;text-align:left;}
+  .turma-prof b{display:block;font-size:15px;} .turma-prof span{font-size:12.5px;color:var(--texto-suave);}
+  @media (max-width:600px){
+    .stats-compactas{grid-template-columns:repeat(3,1fr);}
+    .stat-mini .n{font-size:19px;}
+    .atalhos{grid-template-columns:repeat(2,1fr);}
+    .contadores{grid-template-columns:1fr;}
+    .grade-painel-geral .lista-pendentes-compacta{max-height:none !important;}
+  }
   @media (max-width:900px){
     .grade-painel-geral{grid-template-columns:1fr;}
     .grade-graficos{grid-template-columns:1fr;}
@@ -723,7 +747,7 @@ function itensNav(){
   ];
   const itemDiario = { id:'diario', label:'Diário do Professor', icone:'📓' };
   if(ESTADO.perfil.role === 'professor'){
-    const itensProf = [];
+    const itensProf = [{ id:'inicio', label:'Início', icone:'🏠' }];
     if(professorPodeVer('diario')) itensProf.push(itemDiario);
     if(['gabarito','personalizada','saev','fluencia'].some(professorPodeVer)) itensProf.push({ id:'avaliacoes', label:'Avaliações', icone:'📊' });
     if(professorPodeVer('minhaficha')) itensProf.push({ id:'minhaficha', label:'Minha ficha', icone:'🪪' });
@@ -861,7 +885,8 @@ function renderizarApp(){
   if(btnVoltarPainel) btnVoltarPainel.addEventListener('click', () => { ESTADO = {...ESTADO, ...estadoPadraoAbas(), pagina:'painel'}; renderizarApp(); });
   const conteudoPagina = document.getElementById('pagina-conteudo');
   const paginaAnteriorRender = ULTIMA_PAGINA_RENDER; ULTIMA_PAGINA_RENDER = ESTADO.pagina;
-  if(ESTADO.pagina === 'painel') renderizarPainel(conteudoPagina);
+  if(ESTADO.pagina === 'inicio') renderizarInicioProfessor(conteudoPagina);
+  else if(ESTADO.pagina === 'painel') renderizarPainel(conteudoPagina);
   else if(ESTADO.pagina === 'agenda') renderizarAgenda(conteudoPagina);
   else if(ESTADO.pagina === 'cadastro') renderizarCadastro(conteudoPagina);
   else if(ESTADO.pagina === 'frequencia') renderizarFrequencia(conteudoPagina);
@@ -1050,6 +1075,77 @@ function ordemCronologicaTurma(nomeTurma){
 let graficoEtapaChart = null;
 let graficoTurmasChart = null;
 
+function saudacaoPeriodo(){
+  const h = new Date().getHours();
+  return h < 12 ? 'Bom dia' : (h < 18 ? 'Boa tarde' : 'Boa noite');
+}
+function atalhosDoPerfil(){
+  const role = ESTADO.perfil.role;
+  const ids = itensNav().map(i => i.id);
+  const todos = {
+    estudantes:  { ic:'👨‍🎓', t:'Estudantes', ir:'cadastro|alunos' },
+    frequencia:  { ic:'📅', t:'Frequência', ir:'frequencia' },
+    documentos:  { ic:'📄', t:'Documentos', ir:'documentos' },
+    ocorrencias: { ic:'⚠️', t:'Ocorrências', ir:'ocorrencias' },
+    agenda:      { ic:'🗓️', t:'Agenda', ir:'agenda' },
+    avaliacoes:  { ic:'📊', t:'Avaliações', ir:'avaliacoes' },
+    relatorios:  { ic:'🖨️', t:'Relatórios', ir:'relatorios' },
+    diario:      { ic:'📓', t:'Diário', ir:'diario' },
+    minhaficha:  { ic:'🪪', t:'Minha ficha', ir:'minhaficha' },
+    app_resp:    { ic:'📱', t:'App dos responsáveis', ir:'cadastro|app_resp' },
+    usuarios:    { ic:'◈', t:'Usuários', ir:'usuarios' },
+  };
+  const ordem = {
+    secretaria: ['estudantes','documentos','frequencia','ocorrencias','app_resp','relatorios','agenda'],
+    admin: ['estudantes','documentos','frequencia','ocorrencias','app_resp','relatorios','usuarios','avaliacoes','agenda'],
+    coordenacao: ['frequencia','ocorrencias','avaliacoes','diario','relatorios','estudantes','documentos','agenda'],
+    professor: ['diario','avaliacoes','minhaficha'],
+  }[role] || ['estudantes','documentos','frequencia','ocorrencias','relatorios'];
+  return ordem.filter(k => {
+    const base = k === 'estudantes' || k === 'app_resp' ? 'cadastro' : k;
+    if(k === 'app_resp' && !['admin','secretaria'].includes(role)) return false;
+    return ids.includes(base);
+  }).map(k => todos[k]);
+}
+function htmlAtalhos(){
+  return `<div class="atalhos">${atalhosDoPerfil().map(a => `<button class="atalho" data-ir="${a.ir}"><span class="ic">${a.ic}</span>${esc(a.t)}</button>`).join('')}</div>`;
+}
+function ligarAtalhos(el){
+  el.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => {
+    const [pag, sub] = b.dataset.ir.split('|');
+    ESTADO.pagina = pag;
+    if(pag === 'cadastro' && sub) ESTADO.subCadastro = sub;
+    renderizarApp();
+  }));
+}
+function htmlSaudacao(subtitulo){
+  const nome = String(ESTADO.perfil.nome || '').trim().split(' ')[0];
+  const dataTxt = new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' });
+  return `<div class="saudacao-inicio"><h2>${saudacaoPeriodo()}, ${esc(nome)}!</h2><p>${esc(dataTxt)} · ${esc(subtitulo)}</p></div>`;
+}
+function definirContador(id, n, nivel){
+  const c = document.getElementById(id); if(!c) return;
+  c.querySelector('.n').textContent = n;
+  c.classList.remove('ok','alerta','critico');
+  c.classList.add(n === 0 ? 'ok' : (nivel || 'alerta'));
+}
+async function renderizarInicioProfessor(el){
+  el.innerHTML = htmlSaudacao('Professor(a)') + htmlAtalhos() + `<div class="painel" style="padding:14px;"><h3 style="margin:0 0 10px;font-size:15px;">Minhas turmas</h3><div id="ini-turmas"><p style="color:var(--texto-suave);font-size:13px;">Carregando…</p></div></div>`;
+  ligarAtalhos(el);
+  const alvo = document.getElementById('ini-turmas');
+  const { data, error } = await supabase.from('turma_professor_disciplina').select('turma_id, disciplina').eq('funcionario_id', ESTADO.perfil.funcionario_id);
+  if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+  const porTurma = {};
+  (data || []).forEach(v => { (porTurma[v.turma_id] = porTurma[v.turma_id] || []).push(v.disciplina); });
+  const turmas = turmasAnoAtual().filter(t => porTurma[t.id]).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  if(!turmas.length){ alvo.innerHTML = `<p style="color:var(--texto-suave);font-size:13px;">Nenhuma turma vinculada a você ainda. Peça à secretaria ou à direção para vincular suas turmas e disciplinas.</p>`; return; }
+  alvo.innerHTML = `<div class="lista-turmas-prof">${turmas.map(t => `<button class="turma-prof" data-turma="${t.id}"><b>${esc(t.nome)}</b><span>${esc(String(t.turno || '').toLowerCase())} · ${esc([...new Set(porTurma[t.id])].join(', '))}</span></button>`).join('')}</div>`;
+  alvo.querySelectorAll('[data-turma]').forEach(b => b.addEventListener('click', () => {
+    if(!professorPodeVer('diario')) return;
+    DIARIO.turmaId = b.dataset.turma; DIARIO.comp = ''; ESTADO.pagina = 'diario'; renderizarApp();
+  }));
+}
+
 function renderizarPainel(el){
   const total = ESTADO.alunos.length;
   const matriculados = ESTADO.alunos.filter(a => a.situacao === 'matriculado').length;
@@ -1109,7 +1205,13 @@ function renderizarPainel(el){
     </div>`).join('');
 
   el.innerHTML = `
-    <div class="cabecalho-pagina" style="margin-bottom:6px;"><div><h2>Painel geral</h2><p>Ano letivo 2026 · visão consolidada da secretaria</p></div></div>
+    ${htmlSaudacao('Ano letivo ' + anoLetivoAtual() + ' · ' + rotuloPapel(ESTADO.perfil.role))}
+    ${htmlAtalhos()}
+    <div class="contadores">
+      <button class="contador" id="cnt-docs" data-rolar="painel-docs-pendentes"><span class="n">…</span><span class="l">📄 Documentos pendentes</span></button>
+      <button class="contador" id="cnt-pres" data-rolar="painel-presencas-pendentes"><span class="n">…</span><span class="l">👪 Presença de responsável pendente</span></button>
+      <button class="contador" id="cnt-freq" data-rolar="painel-baixa-frequencia"><span class="n">…</span><span class="l">⚠️ Baixa frequência (&lt; 75%)</span></button>
+    </div>
     <div class="stats-compactas">${statsHtml}</div>
     <div class="grade-painel-geral">
       <div style="display:flex;flex-direction:column;gap:12px;">
@@ -1149,6 +1251,8 @@ function renderizarPainel(el){
       </div>
     </div>`;
 
+  ligarAtalhos(el);
+  el.querySelectorAll('[data-rolar]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.rolar)?.scrollIntoView({ behavior:'smooth', block:'center' })));
   carregarDocsPendentesPainel();
   carregarPresencasPendentesPainel();
   carregarBaixaFrequenciaPainel();
@@ -1314,9 +1418,11 @@ async function carregarDocsPendentesPainel(){
     .order('data_solicitacao', { ascending:true });
   if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
   if(!data || !data.length){
+    definirContador('cnt-docs', 0);
     alvo.innerHTML = `<p style="padding:14px;color:var(--texto-suave);font-size:13px;">Nenhum documento pendente. 🎉</p>`;
     return;
   }
+  definirContador('cnt-docs', data.length);
   alvo.innerHTML = data.map(s => `
     <div class="item-pendente">
       <span class="ip-data">${fmtData(s.data_solicitacao)}</span>
@@ -1334,9 +1440,11 @@ async function carregarPresencasPendentesPainel(){
     .order('data', { ascending: true });
   if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
   if(!data || !data.length){
+    definirContador('cnt-pres', 0);
     alvo.innerHTML = `<p style="padding:14px;color:var(--texto-suave);font-size:13px;">Nenhuma presença pendente. 🎉</p>`;
     return;
   }
+  definirContador('cnt-pres', data.length);
   alvo.innerHTML = data.map(r => `
     <div class="item-pendente" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
       <span style="display:flex;gap:10px;align-items:center;min-width:0;">
@@ -1357,9 +1465,11 @@ async function carregarBaixaFrequenciaPainel(){
   const { data, error } = await supabase.rpc('estudantes_baixa_frequencia', { ano: anoLetivo, limite: 75, minimo_registros: 5 });
   if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
   if(!data || !data.length){
+    definirContador('cnt-freq', 0);
     alvo.innerHTML = `<p style="padding:14px;color:var(--texto-suave);font-size:13px;">Nenhum estudante com frequência abaixo de 75%. 🎉</p>`;
     return;
   }
+  definirContador('cnt-freq', data.length, 'critico');
   alvo.innerHTML = data.map(r => {
     const cor = r.percentual < 50 ? '#B4432E' : '#D98A1F';
     return `
