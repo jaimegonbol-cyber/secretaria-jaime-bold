@@ -1049,21 +1049,26 @@ function renderizarPainel(el){
   const manha = ESTADO.alunos.filter(a => turnoDoAluno(a).includes('MANH')).length;
   const tarde = ESTADO.alunos.filter(a => turnoDoAluno(a).includes('TARDE')).length;
 
+  // Uma barra por turma (e não por nome): turmas de anos letivos diferentes com o mesmo nome não se misturam.
   const porTurma = {};
   ESTADO.alunos.filter(a => a.situacao !== 'transferido' && a.situacao !== 'cancelado').forEach(a => {
-    const t = a.turmas?.nome || '—';
-    if(!porTurma[t]) porTurma[t] = { total: 0, turno: a.turmas?.turno || a.turno || '' };
-    porTurma[t].total += 1;
+    const chave = a.turma_id || '—';
+    if(!porTurma[chave]){
+      const tObj = ESTADO.turmas.find(t => t.id === a.turma_id);
+      porTurma[chave] = { total: 0, nome: a.turmas?.nome || '—', turno: a.turmas?.turno || a.turno || '', ano: tObj?.ano_letivo || anoLetivoAtual() };
+    }
+    porTurma[chave].total += 1;
   });
-  const turmasOrdenadas = Object.entries(porTurma).sort((a,b) => {
-    const chaveA = ordemCronologicaTurma(a[0]);
-    const chaveB = ordemCronologicaTurma(b[0]);
+  const turmasOrdenadas = Object.values(porTurma).sort((a, b) => {
+    const chaveA = ordemCronologicaTurma(a.nome);
+    const chaveB = ordemCronologicaTurma(b.nome);
     if(chaveA !== chaveB) return chaveA - chaveB;
-    return a[0].localeCompare(b[0], 'pt-BR');
-  }).map(([nome, info]) => {
+    return a.nome.localeCompare(b.nome, 'pt-BR') || a.ano - b.ano;
+  }).map((info) => {
     const turnoTxt = (info.turno || '').trim();
     const turnoFormatado = turnoTxt ? turnoTxt.charAt(0).toUpperCase() + turnoTxt.slice(1).toLowerCase() : '';
-    return { nome, total: info.total, rotulo: turnoFormatado ? `${nome} · ${turnoFormatado}` : nome, capacidade: capacidadeMaximaTurma(nome) };
+    const sufixoAno = info.ano !== anoLetivoAtual() ? ` (${info.ano})` : '';
+    return { nome: info.nome, total: info.total, rotulo: (turnoFormatado ? `${info.nome} · ${turnoFormatado}` : info.nome) + sufixoAno, capacidade: capacidadeMaximaTurma(info.nome) };
   });
   const alturaPainelGraficos = 260;
   const alturaGraficoEtapa = alturaPainelGraficos;
@@ -3924,13 +3929,19 @@ async function renderizarRenovacaoMatricula(el){
   const turmasDestinoExistentes = ESTADO.turmas.filter(t => t.ano_letivo === anoDestino);
 
   if(!ESTADO.renovacaoSubaba) ESTADO.renovacaoSubaba = 'estudante';
+  const idsTurmasOrigemAno = new Set(ESTADO.turmas.filter(t => t.ano_letivo === anoOrigem).map(t => t.id));
+  const nEnturmadosProximoAno = ESTADO.alunos.filter(a => a.turma_proxima_id && idsTurmasOrigemAno.has(a.turma_id)).length;
 
   el.innerHTML = `
     <div class="painel" style="margin-bottom:10px;">
       <div style="padding:8px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <span style="font-size:13px;"><b>Renovação de Matrícula — ${anoOrigem} → ${anoDestino}</b> <span style="color:var(--texto-suave);font-weight:400;">— renove a matrícula do(a) estudante, depois enturme-o(a) quando souber o resultado de aprovação. <b>O 9º ano não entra</b> (segue para o Ensino Médio na rede estadual).</span></span>
-        <select id="renovacao-ano-origem" style="width:auto;">${anosDisponiveis.map(a => `<option value="${a}" ${a===anoOrigem?'selected':''}>${a}</option>`).join('')}</select>
+        <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          ${(ESTADO.perfil.role === 'admin' || ESTADO.perfil.role === 'secretaria') && nEnturmadosProximoAno ? `<button class="botao terracota pequeno" id="btn-virar-ano" style="width:auto;" title="Move os estudantes enturmados para as turmas de ${anoDestino}. Faça só quando o ano ${anoOrigem} estiver encerrado.">📅 Iniciar ano letivo ${anoDestino} (${nEnturmadosProximoAno} enturmados)</button>` : ''}
+          <select id="renovacao-ano-origem" style="width:auto;">${anosDisponiveis.map(a => `<option value="${a}" ${a===anoOrigem?'selected':''}>${a}</option>`).join('')}</select>
+        </span>
       </div>
+      <div id="msg-virar-ano"></div>
     </div>
     <div class="subtabs" style="margin-bottom:10px;">
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='estudante'?'ativa':''}" data-renovacao-aba="estudante">Estudante</button>
@@ -3939,6 +3950,23 @@ async function renderizarRenovacaoMatricula(el){
       <button class="aba-cadastro ${ESTADO.renovacaoSubaba==='naorenovaram'?'ativa':''}" data-renovacao-aba="naorenovaram">Não renovaram</button>
     </div>
     <div id="conteudo-renovacao"></div>`;
+
+  const btnVirarAno = document.getElementById('btn-virar-ano');
+  if(btnVirarAno) btnVirarAno.addEventListener('click', async () => {
+    const msg = document.getElementById('msg-virar-ano');
+    if(!confirm(`Iniciar o ano letivo ${anoDestino}?\n\nOs ${nEnturmadosProximoAno} estudantes enturmados passam para as turmas de ${anoDestino}. Frequência, notas, médias e conselho de ${anoOrigem} continuam guardados nas turmas de ${anoOrigem}.\n\nFaça isso só quando ${anoOrigem} estiver totalmente encerrado.`)) return;
+    btnVirarAno.disabled = true; btnVirarAno.textContent = 'Processando…';
+    const porDestino = {};
+    ESTADO.alunos.filter(a => a.turma_proxima_id && idsTurmasOrigemAno.has(a.turma_id)).forEach(a => { (porDestino[a.turma_proxima_id] = porDestino[a.turma_proxima_id] || []).push(a.id); });
+    for(const [destino, ids] of Object.entries(porDestino)){
+      for(let i = 0; i < ids.length; i += 100){
+        const { error } = await supabase.from('alunos').update({ turma_id: destino, turma_proxima_id: null }).in('id', ids.slice(i, i + 100));
+        if(error){ msg.innerHTML = `<div class="msg-erro" style="margin:8px 14px;">${esc(error.message)}</div>`; btnVirarAno.disabled = false; return; }
+      }
+    }
+    await carregarDadosBase();
+    renderizarRenovacaoMatricula(el);
+  });
 
   document.getElementById('renovacao-ano-origem').addEventListener('change', (e) => {
     ESTADO.renovacaoAnoOrigem = Number(e.target.value); renderizarRenovacaoMatricula(el);
@@ -4205,7 +4233,7 @@ function renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, turmasOrigem,
 function montarSeletorEnturmacao(alvo, el, anoOrigem, anoDestino, turmasOrigem){
   const seletor = document.getElementById('seletor-turma-enturmacao');
   turmasOrigem.forEach(t => {
-    const pendentes = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado').length;
+    const pendentes = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado' && !a.turma_proxima_id).length;
     const opt = document.createElement('option');
     opt.value = t.id;
     opt.textContent = `${t.nome} · ${t.turno||''}${pendentes ? ` (${pendentes} pendente(s))` : ' — ✅ concluído'}`;
@@ -4552,7 +4580,7 @@ async function carregarListaEnturmacao(alvo, el, anoOrigem, anoDestino, turmasOr
   const resultadoPorAluno = {};
   (resultadosConselho||[]).forEach(r => { if(r.resultado) resultadoPorAluno[r.aluno_id] = r.resultado; });
 
-  const alunosPendentes = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado').slice()
+  const alunosPendentes = ESTADO.alunos.filter(a => a.turma_id === t.id && a.situacao === 'matriculado' && !a.turma_proxima_id).slice()
     .sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const prog = progressaoSerieTurma(t.nome);
   const serieOrigem = extrairSerie(t.nome);
@@ -4671,9 +4699,9 @@ async function carregarListaEnturmacao(alvo, el, anoOrigem, anoDestino, turmasOr
       return;
     }
     const avisoIncompativeis = nomesIncompativeis.length ? `\n\nNão serão movidos (resultado incompatível): ${nomesIncompativeis.join('; ')}` : '';
-    if(!confirm(`Enturmar ${idsCompativeis.length} estudante(s)? Essa ação atualiza a turma atual deles.${avisoIncompativeis}`)) return;
+    if(!confirm(`Enturmar ${idsCompativeis.length} estudante(s)? Eles continuam na turma atual (frequência, notas e médias de ${anoOrigem} ficam preservadas); a turma de ${anoDestino} fica registrada como destino.${avisoIncompativeis}`)) return;
     btn.disabled = true; btn.textContent = 'Enturmando…';
-    const { error } = await supabase.from('alunos').update({ turma_id: turmaDestinoId }).in('id', idsCompativeis);
+    const { error } = await supabase.from('alunos').update({ turma_proxima_id: turmaDestinoId }).in('id', idsCompativeis);
     if(error){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; btn.disabled = false; btn.textContent = '➡️ Enturmar selecionados'; return; }
     await carregarDadosBase();
     renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, ESTADO.turmas.filter(t => t.ano_letivo === anoOrigem), ESTADO.turmas.filter(t => t.ano_letivo === anoDestino));
