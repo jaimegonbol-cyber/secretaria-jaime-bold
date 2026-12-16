@@ -65,9 +65,9 @@
   }
   .cartao-auth .campo{text-align:left;}
   .selo{
-    width:52px;height:52px;border-radius:50%;
+    width:104px;height:104px;border-radius:50%;box-shadow:0 0 0 4px #fff,0 4px 14px rgba(21,50,92,.25);background-color:#fff;
     background-image:var(--logo-url);background-size:contain;background-repeat:no-repeat;background-position:center;
-    margin:0 auto 18px;
+    margin:0 auto 22px;
   }
   .cartao-auth h1{font-size:20px;color:var(--verde-escuro);margin-bottom:4px;}
   .cartao-auth p.sub{color:var(--texto-suave);font-size:14px;margin:0 0 24px;}
@@ -143,10 +143,10 @@
     width:252px;background:var(--verde-escuro);color:#EAF3F0;padding:20px 14px;
     display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto;
   }
-  .nav .marca{display:flex;align-items:center;gap:10px;padding:8px 4px 24px;}
-  .nav .marca .selo{margin:0;width:50px;height:50px;flex-shrink:0;}
-  .nav .marca div{font-size:14.5px;font-weight:700;line-height:1.35;white-space:nowrap;}
-  .nav .marca span{display:block;font-weight:400;font-size:12px;opacity:.7;white-space:nowrap;}
+  .nav .marca{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:6px 4px 22px;}
+  .nav .marca .selo{margin:0;width:96px;height:96px;flex-shrink:0;box-shadow:0 0 0 3px #fff,0 4px 14px rgba(0,0,0,.35);}
+  .nav .marca div{font-size:14.5px;font-weight:700;line-height:1.35;white-space:normal;}
+  .nav .marca span{display:block;font-weight:400;font-size:12px;opacity:.75;white-space:normal;}
   .nav a{
     display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;
     color:#CFE3DD;text-decoration:none;font-size:14px;font-weight:600;margin-bottom:2px;
@@ -162,13 +162,13 @@
   }
   .principal{flex:1;min-width:0;padding:6px 34px 10px;max-width:100%;overflow-y:auto;overflow-x:auto;}
   .cabecalho-pagina{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:12px;}
-  .subtabs{display:flex;flex-wrap:wrap;gap:0 4px;margin-bottom:14px;border-bottom:1px solid var(--borda);padding-bottom:2px;}
+  .subtabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;}
   .aba-cadastro{
-    background:none;border:none;padding:8px 4px;margin-right:10px;font-size:13.5px;font-weight:700;white-space:nowrap;
-    color:var(--texto-suave);border-bottom:2.5px solid transparent;cursor:pointer;
+    background:#fff;border:1px solid var(--borda);border-radius:8px;padding:7px 14px;margin:0;font-size:13.5px;font-weight:700;
+    color:var(--texto);cursor:pointer;box-shadow:var(--sombra);
   }
-  .aba-cadastro:hover{color:var(--verde-escuro);}
-  .aba-cadastro.ativa{color:var(--verde-escuro);border-bottom-color:var(--terracota);}
+  .aba-cadastro:hover{border-color:var(--terracota);color:var(--terracota);}
+  .aba-cadastro.ativa{background:var(--terracota);border-color:var(--terracota);color:#fff;}
   .cabecalho-pagina h2{font-size:22px;color:var(--verde-escuro);}
   .cabecalho-pagina p{color:var(--texto-suave);font-size:13px;margin-top:3px;}
 
@@ -297,8 +297,9 @@
   @media (max-width:760px){
     .shell{flex-direction:column;}
     .nav{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px 8px 6px;overflow:visible;flex-shrink:0;}
-    .nav .marca{grid-column:1/-1;padding:0 0 2px 2px;min-height:36px;}
-    .nav .marca .selo{width:34px;height:34px;}
+    .nav .marca{grid-column:1/-1;min-height:48px;}
+    .nav .marca{flex-direction:row;justify-content:flex-start;text-align:left;padding:0 0 2px 2px;}
+    .nav .marca .selo{width:46px;height:46px;box-shadow:0 0 0 2px #fff;}
     .nav .marca div:not(.selo){display:none;}
     .nav a{flex-direction:column;justify-content:center;gap:1px;margin:0;padding:6px 2px;font-size:10.5px;line-height:1.15;text-align:center;min-width:0;overflow-wrap:anywhere;}
     .nav a span{font-size:18px;line-height:1;}
@@ -5233,7 +5234,7 @@ async function renderizarFuncionarios(el){
     </div>` : ''}
     <div class="painel">
       <div class="barra"><input type="text" id="busca-funcionario" placeholder="Buscar por nome ou função…" value="${esc(ESTADO.buscaFuncionario)}" /></div>
-      ${lista.length ? `<div style="overflow-x:auto;"><table><thead><tr>${ehAdmin ? `<th style="width:1%;"><input type="checkbox" id="chk-imprimir-func-todos" title="Selecionar todos os visíveis" style="width:15px;height:15px;" /></th>` : ''}<th>Nome</th><th>Função</th><th>Vínculo</th><th>Categoria</th><th>Telefone</th><th>Status</th><th class="col-acoes"></th></tr></thead><tbody>${linhas}</tbody></table></div>`
+      ${lista.length ? `<div style="overflow-x:auto;"><table><thead><tr>${ehAdmin ? `<th style="width:1%;"><input type="checkbox" id="chk-imprimir-func-todos" title="Selecionar todos os visíveis" style="width:15px;height:15px;" /></th>` : ''}<th>Nome</th><th>Função</th><th>Vínculo</th><th>Categoria</th><th>Telefone</th><th>Status</th></tr></thead><tbody>${linhas}</tbody></table></div>`
         : `<div class="vazio">Nenhum funcionário cadastrado ainda.</div>`}
     </div>`;
 
@@ -7695,18 +7696,22 @@ async function renderizarUsoCorrecaoCamera(alvo){
 
 function renderizarUsuarios(el){
   const linhas = ESTADO.perfis.map(p => `
-    <tr>
-      <td>${esc(p.nome)}</td>
+    <tr class="linha-usuario">
+      <td><button type="button" class="nome-usuario" data-abrir-usuario="${p.id}" aria-expanded="false" style="background:none;border:none;padding:0;font:inherit;font-weight:700;color:#15325C;text-align:left;cursor:pointer;text-decoration:underline dotted;">${esc(p.nome)} <span class="seta-usuario" style="font-size:11px;">▾</span></button></td>
       <td>${esc(p.email)}</td>
       <td><span class="pill ${p.role==='admin'?'laranja':(p.role==='coordenacao'?'azul':'verde')}">${rotuloPapel(p.role)}</span></td>
       <td><span class="pill ${p.status==='ativo'?'verde':'vermelho'}">${p.status==='ativo'?'Ativo':'Inativo'}</span></td>
-      <td style="white-space:nowrap;">
+    </tr>
+    <tr class="linha-acoes-usuario" id="acoes-${p.id}" hidden>
+      <td colspan="4" style="background:#F7F5EE;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:6px 2px;">
         <button class="botao secundario pequeno" data-editar-usuario="${p.id}" style="width:auto;padding:4px 10px;">Editar</button>
         <button class="botao secundario pequeno" data-resetar-senha="${p.id}" style="width:auto;padding:4px 10px;">Resetar senha</button>
         ${p.id !== ESTADO.perfil.id ? `<button class="botao secundario pequeno" data-remover-mfa="${p.id}" title="Use se a pessoa perdeu o celular do autenticador" style="width:auto;padding:4px 10px;">Remover 2 etapas</button>` : ''}
         ${p.role !== 'admin' ? `<button class="botao secundario pequeno" data-permissoes-usuario="${p.id}" style="width:auto;padding:4px 10px;">Editar permissões</button>` : ''}
         ${p.role !== 'admin' && Array.isArray(p.permissoes) ? `<button class="botao secundario pequeno" data-excluir-permissoes="${p.id}" style="width:auto;padding:4px 10px;">Excluir permissões</button>` : ''}
         ${p.id !== ESTADO.perfil.id ? `<button class="botao ${p.status==='ativo'?'secundario':'terracota'} pequeno" data-bloquear-usuario="${p.id}" data-status-atual="${p.status}" style="width:auto;padding:4px 10px;">${p.status==='ativo'?'Bloquear':'Liberar'}</button>` : ''}
+        </div>
       </td>
     </tr>`).join('');
   el.innerHTML = `
@@ -7716,7 +7721,7 @@ function renderizarUsuarios(el){
     </div>
     <div id="msg-convite"></div>
     <div class="painel">
-      <div style="overflow-x:auto;"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Status</th><th class="col-acoes"></th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <div style="overflow-x:auto;"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Status</th></tr></thead><tbody>${linhas}</tbody></table></div>
     </div>
     ${ESTADO.perfil.role === 'admin' ? `
     <div class="painel" style="margin-top:16px;">
@@ -7732,6 +7737,14 @@ function renderizarUsuarios(el){
     <div id="modal-permissoes-area"></div>`;
   renderizarUsoCorrecaoCamera(el.querySelector('#uso-correcao-camera'));
   document.getElementById('btn-convidar').addEventListener('click', abrirModalConvite);
+  el.querySelectorAll('[data-abrir-usuario]').forEach(b => b.addEventListener('click', () => {
+    const linha = document.getElementById('acoes-' + b.dataset.abrirUsuario);
+    if(!linha) return;
+    const abrir = linha.hidden;
+    el.querySelectorAll('.linha-acoes-usuario').forEach(l => { l.hidden = true; });
+    el.querySelectorAll('[data-abrir-usuario]').forEach(x => { x.setAttribute('aria-expanded', 'false'); const sp = x.querySelector('.seta-usuario'); if(sp) sp.textContent = '▾'; });
+    if(abrir){ linha.hidden = false; b.setAttribute('aria-expanded', 'true'); const sp = b.querySelector('.seta-usuario'); if(sp) sp.textContent = '▴'; }
+  }));
   const btnMigrarStorage = document.getElementById('btn-migrar-storage');
   if(btnMigrarStorage){
     btnMigrarStorage.addEventListener('click', async () => {
@@ -17950,10 +17963,11 @@ function renderizarRelatorios(el){
     { id:'autorizacoes', label:'Autorizações' },
     { id:'termo', label:'Termo de Compromisso' },
   ];
-  const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subRelatorios===a.id?'ativa':''}" data-aba-rel="${a.id}">${a.label}</button>`).join('');
+  const iconesRel = { presenca:'📝', conselho:'🏛️', boletim:'📄', 'freq-branco':'🗒️', pasta:'📁', 'freq-pct':'📊', 'freq-baixa':'⚠️', 'freq-mensal':'📅', aee:'♿', fardamento:'👕', etiquetas:'🏷️', lgpd:'🔒', autorizacoes:'✍️', termo:'🤝' };
+  const barra = abas.map(a => `<button class="botao ${ESTADO.subRelatorios===a.id?'terracota':'secundario'} pequeno" data-aba-rel="${a.id}" style="width:auto;">${iconesRel[a.id] || ''} ${a.label}</button>`).join('');
   el.innerHTML = `
     <div class="cabecalho-pagina"><div><h2>Relatórios</h2><p>Listas para impressão — as 3 primeiras são em branco pra preencher à mão; as demais já trazem os dados registrados no sistema</p></div></div>
-    <div class="subtabs" style="margin-bottom:14px;">${barra}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${barra}</div>
     <div id="conteudo-relatorios"></div>`;
   el.querySelectorAll('[data-aba-rel]').forEach(b => b.addEventListener('click', () => {
     ESTADO.subRelatorios = b.dataset.abaRel; renderizarRelatorios(el);
