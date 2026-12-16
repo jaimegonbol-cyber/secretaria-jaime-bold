@@ -1,0 +1,17 @@
+{
+  "name": "Escola Jaime Gonçalves Bold — Responsáveis",
+  "short_name": "Escola Jaime Bold",
+  "description": "Frequência, notas e avisos do(a) estudante para os responsáveis.",
+  "start_url": "./portal.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F2F4F8",
+  "theme_color": "#15325C",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

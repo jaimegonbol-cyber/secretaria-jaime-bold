@@ -1750,11 +1750,201 @@ function imprimirSaldoLivros(ano, res){
   janela.document.close(); janela.focus();
 }
 
+// ---------------------------------------------------------------
+// APP DOS RESPONSÁVEIS — cadastro de e-mail, códigos de acesso e avisos (admin/secretaria)
+// ---------------------------------------------------------------
+const PORTAL_STATUS = {
+  ativo: ['🟢', 'Acesso ativo'],
+  codigo_pendente: ['🟡', 'Código gerado (aguardando ativação)'],
+  sem_codigo: ['⚪', 'E-mail cadastrado, sem código'],
+  sem_email: ['⚪', 'Sem e-mail'],
+  revogado: ['🔴', 'Acesso revogado'],
+};
+function portalUrlApp(){ try{ return new URL('portal.html', location.href).href; }catch{ return 'portal.html'; } }
+
+async function renderizarAppResponsaveis(el){
+  ESTADO.appRespSub = ESTADO.appRespSub || 'acessos';
+  el.innerHTML = `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+      <button class="botao ${ESTADO.appRespSub === 'acessos' ? 'terracota' : 'secundario'} pequeno" data-ar-sub="acessos" style="width:auto;">🔑 Acessos e códigos</button>
+      <button class="botao ${ESTADO.appRespSub === 'avisos' ? 'terracota' : 'secundario'} pequeno" data-ar-sub="avisos" style="width:auto;">📣 Avisos no app</button>
+    </div>
+    <div id="ar-conteudo"></div>`;
+  el.querySelectorAll('[data-ar-sub]').forEach(b => b.addEventListener('click', () => { ESTADO.appRespSub = b.dataset.arSub; renderizarAppResponsaveis(el); }));
+  const alvo = document.getElementById('ar-conteudo');
+  if(ESTADO.appRespSub === 'avisos') await appRespAvisos(alvo);
+  else appRespAcessos(alvo);
+}
+
+function appRespAcessos(alvo){
+  const turmas = turmasAnoAtual().slice().sort((a, b) => ordemCronologicaTurma(a.nome) - ordemCronologicaTurma(b.nome) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  alvo.innerHTML = `
+    <div class="painel" style="margin-bottom:10px;"><div style="padding:10px 14px;font-size:13px;line-height:1.5;">
+      <b>Como funciona:</b> 1) cadastre o <b>e-mail pessoal</b> do responsável; 2) clique em <b>Gerar código</b> e entregue o código a ele (pessoalmente ou pelo WhatsApp); 3) no app, ele informa e-mail + código e cria a senha. O código vale 7 dias, serve uma vez só e é preso àquele e-mail.
+      O responsável vê <b>apenas os dados dos próprios filhos</b>. Se esquecer a senha, gere um novo código.
+    </div></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+      <div class="campo" style="margin:0;"><label>Turma</label><select id="ar-turma" style="width:auto;"><option value="">Todas</option>${turmas.map(t => `<option value="${t.id}" ${ESTADO.appRespTurma === t.id ? 'selected' : ''}>${esc(t.nome)} · ${esc(t.turno || '')}</option>`).join('')}</select></div>
+      <div class="campo" style="margin:0;flex:1;min-width:200px;"><label>Buscar estudante ou responsável</label><input type="search" id="ar-busca" value="${esc(ESTADO.appRespBusca || '')}" placeholder="Digite parte do nome…" /></div>
+      <button class="botao secundario pequeno" id="ar-buscar" style="width:auto;">Buscar</button>
+    </div>
+    <div id="ar-lista"></div>`;
+  const carregar = async () => {
+    ESTADO.appRespTurma = document.getElementById('ar-turma').value || '';
+    ESTADO.appRespBusca = document.getElementById('ar-busca').value.trim();
+    const lista = document.getElementById('ar-lista');
+    if(!ESTADO.appRespTurma && !ESTADO.appRespBusca){ lista.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Escolha uma turma ou digite um nome para listar os responsáveis.</p>`; return; }
+    lista.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
+    const { data, error } = await supabase.rpc('portal_admin_listar', { p_turma: ESTADO.appRespTurma || null, p_busca: ESTADO.appRespBusca || null });
+    if(error){ lista.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+    const linhas = data || [];
+    if(!linhas.length){ lista.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Nenhum responsável encontrado.</p>`; return; }
+    const resumo = linhas.reduce((m, r) => { m[r.status] = (m[r.status] || 0) + 1; return m; }, {});
+    lista.innerHTML = `
+      <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 6px;">${linhas.length} responsável(is)${linhas.length >= 300 ? ' (mostrando os 300 primeiros — refine a busca)' : ''} · ${Object.entries(resumo).map(([s, n]) => `${PORTAL_STATUS[s]?.[0] || ''} ${n}`).join(' · ')}</p>
+      <div class="painel" style="overflow-x:auto;"><table><thead><tr><th>Responsável</th><th>Estudante(s)</th><th>E-mail</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${linhas.map(r => {
+        const [ico, txt] = PORTAL_STATUS[r.status] || ['', r.status];
+        const extra = r.status === 'codigo_pendente' && r.codigo_expira ? ` até ${new Date(r.codigo_expira).toLocaleDateString('pt-BR')}` : (r.status === 'ativo' && r.ultimo_acesso ? ` · último acesso ${new Date(r.ultimo_acesso).toLocaleDateString('pt-BR')}` : '');
+        return `<tr data-resp="${r.id}">
+          <td style="min-width:160px;"><b>${esc(r.nome)}</b>${r.telefone ? `<div style="font-size:11.5px;color:var(--texto-suave);">${esc(r.telefone)}</div>` : ''}</td>
+          <td style="font-size:12.5px;">${(r.estudantes || []).map(e => `${esc(e.nome)} <span style="color:var(--texto-suave);">(${esc(e.turma)})</span>`).join('<br>')}</td>
+          <td style="white-space:nowrap;"><input type="email" class="ar-email" value="${esc(r.email || '')}" placeholder="e-mail do responsável" style="width:210px;" /> <button class="botao secundario pequeno ar-salvar-email" style="width:auto;">Salvar</button></td>
+          <td style="font-size:12.5px;">${ico} ${esc(txt)}${esc(extra)}</td>
+          <td style="white-space:nowrap;">
+            <button class="botao terracota pequeno ar-gerar" style="width:auto;" ${r.email ? '' : 'disabled'}>🔑 Gerar código</button>
+            ${r.status === 'ativo' ? `<button class="botao secundario pequeno ar-revogar" style="width:auto;">Revogar</button>` : ''}
+          </td></tr>`;
+      }).join('')}
+      </tbody></table></div><div id="ar-msg" style="margin-top:8px;"></div>`;
+    lista.querySelectorAll('tr[data-resp]').forEach(tr => {
+      const id = tr.dataset.resp; const reg = linhas.find(x => x.id === id);
+      tr.querySelector('.ar-salvar-email').addEventListener('click', async (ev) => {
+        const msg = document.getElementById('ar-msg'); const btn = ev.currentTarget; btn.disabled = true;
+        const { error: e1 } = await supabase.rpc('portal_salvar_email', { p_responsavel: id, p_email: tr.querySelector('.ar-email').value });
+        if(e1){ msg.innerHTML = `<div class="msg-erro">${esc(e1.message)}</div>`; btn.disabled = false; return; }
+        await carregar();
+        document.getElementById('ar-msg').innerHTML = `<div class="msg-ok">E-mail salvo.</div>`;
+      });
+      tr.querySelector('.ar-gerar')?.addEventListener('click', async (ev) => {
+        const msg = document.getElementById('ar-msg'); const btn = ev.currentTarget;
+        const emailTela = tr.querySelector('.ar-email').value.trim().toLowerCase();
+        if(emailTela !== (reg.email || '').toLowerCase()){ msg.innerHTML = `<div class="msg-erro">Clique em "Salvar" para gravar o e-mail antes de gerar o código.</div>`; return; }
+        if(reg.status === 'ativo' && !confirm('Este responsável já tem acesso ativo. Gerar um novo código serve para redefinir a senha. Continuar?')) return;
+        btn.disabled = true;
+        const { data: codigo, error: e2 } = await supabase.rpc('portal_gerar_codigo', { p_responsavel: id });
+        if(e2){ msg.innerHTML = `<div class="msg-erro">${esc(e2.message)}</div>`; btn.disabled = false; return; }
+        appRespModalCodigo(reg, codigo);
+        await carregar();
+      });
+      tr.querySelector('.ar-revogar')?.addEventListener('click', async () => {
+        if(!confirm(`Revogar o acesso de ${reg.nome} ao app? Ele deixa de ver os dados até receber um novo código.`)) return;
+        const { error: e3 } = await supabase.rpc('portal_revogar', { p_responsavel: id });
+        if(e3){ document.getElementById('ar-msg').innerHTML = `<div class="msg-erro">${esc(e3.message)}</div>`; return; }
+        await carregar();
+      });
+    });
+  };
+  document.getElementById('ar-buscar').addEventListener('click', carregar);
+  document.getElementById('ar-turma').addEventListener('change', carregar);
+  document.getElementById('ar-busca').addEventListener('keydown', (e) => { if(e.key === 'Enter') carregar(); });
+  carregar();
+}
+
+function appRespModalCodigo(reg, codigo){
+  const url = portalUrlApp();
+  const validade = new Date(Date.now() + 7 * 86400000).toLocaleDateString('pt-BR');
+  const texto = `Escola Municipal Jaime Gonçalves Bold — acesso ao aplicativo dos responsáveis.\n\n` +
+    `Responsável: ${reg.nome}\nAplicativo: ${url}\nE-mail: ${reg.email}\nCódigo de acesso: ${codigo}\n\n` +
+    `No primeiro acesso, toque em "Primeiro acesso", informe o e-mail e o código e crie uma senha. O código vale até ${validade} e só pode ser usado uma vez. Não compartilhe.`;
+  const fone = String(reg.telefone || '').replace(/\D/g, '');
+  const wa = fone.length >= 10 ? `https://wa.me/${fone.startsWith('55') ? fone : '55' + fone}?text=${encodeURIComponent(texto)}` : '';
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  modal.innerHTML = `
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-topo"><h3>Código de acesso — ${esc(reg.nome)}</h3><button data-fechar>✕</button></div>
+      <p style="font-size:13px;margin:0 0 6px;">E-mail: <b>${esc(reg.email)}</b></p>
+      <div style="font-size:34px;font-weight:800;letter-spacing:4px;text-align:center;border:2px dashed #15325C;border-radius:10px;padding:14px;margin:10px 0;color:#15325C;">${esc(codigo)}</div>
+      <p style="font-size:12.5px;color:#B4432E;margin:0 0 10px;"><b>Anote ou envie agora:</b> o código não pode ser consultado depois. Vale até ${validade} e serve uma vez só.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="botao terracota pequeno" id="ar-copiar" style="width:auto;">📋 Copiar mensagem</button>
+        ${wa ? `<a class="botao secundario pequeno" href="${wa}" target="_blank" rel="noopener" style="width:auto;text-decoration:none;display:inline-block;">💬 Abrir no WhatsApp</a>` : ''}
+        <button class="botao secundario pequeno" id="ar-imprimir" style="width:auto;">🖨️ Imprimir</button>
+      </div>
+      <div id="ar-modal-msg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>`;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelector('[data-fechar]').addEventListener('click', fechar);
+  modal.addEventListener('click', (e) => { if(e.target === modal) fechar(); });
+  modal.querySelector('#ar-copiar').addEventListener('click', async () => {
+    try{ await navigator.clipboard.writeText(texto); modal.querySelector('#ar-modal-msg').textContent = 'Mensagem copiada.'; }
+    catch{ modal.querySelector('#ar-modal-msg').textContent = 'Não foi possível copiar automaticamente.'; }
+  });
+  modal.querySelector('#ar-imprimir').addEventListener('click', () => {
+    const j = window.open('');
+    if(!j){ alert('O navegador bloqueou a janela de impressão.'); return; }
+    j.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Código de acesso</title><style>@page{size:A5;margin:12mm;} body{font-family:Arial,sans-serif;font-size:13px;} .cod{font-size:30px;font-weight:800;letter-spacing:4px;text-align:center;border:2px dashed #000;padding:12px;margin:14px 0;}</style></head><body>
+      <h3 style="margin:0 0 2px;">Escola Municipal Jaime Gonçalves Bold</h3><div>Aplicativo dos responsáveis — código de acesso</div><hr>
+      <p><b>Responsável:</b> ${esc(reg.nome)}<br><b>E-mail cadastrado:</b> ${esc(reg.email)}<br><b>Estudante(s):</b> ${esc((reg.estudantes || []).map(e => e.nome).join('; '))}</p>
+      <div class="cod">${esc(codigo)}</div>
+      <p><b>Aplicativo:</b> ${esc(url)}</p>
+      <p>No primeiro acesso, toque em <b>"Primeiro acesso"</b>, informe o e-mail e o código e crie uma senha de pelo menos 8 caracteres. O código vale até <b>${validade}</b> e só pode ser usado uma vez. Não compartilhe.</p>
+      <p style="margin-top:30px;">Recebido por: ______________________________  Data: ___/___/______</p>
+      <script>window.onload=function(){window.print();}<\/script></body></html>`);
+    j.document.close();
+  });
+}
+
+async function appRespAvisos(alvo){
+  const turmas = turmasAnoAtual().slice().sort((a, b) => ordemCronologicaTurma(a.nome) - ordemCronologicaTurma(b.nome) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  alvo.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
+  const { data: avisos, error } = await supabase.from('portal_avisos').select('*').order('criado_em', { ascending: false }).limit(60);
+  if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+  alvo.innerHTML = `
+    <div class="painel" style="margin-bottom:12px;"><div style="padding:12px 14px;">
+      <b>Novo aviso para os responsáveis</b>
+      <div id="av-msg"></div>
+      <div class="campo"><label>Título</label><input type="text" id="av-titulo" maxlength="120" /></div>
+      <div class="campo"><label>Texto</label><textarea id="av-texto" rows="4" maxlength="2000"></textarea></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <div class="campo"><label>Para</label><select id="av-turma"><option value="">Todas as turmas</option>${turmas.map(t => `<option value="${t.id}">${esc(t.nome)} · ${esc(t.turno || '')}</option>`).join('')}</select></div>
+        <div class="campo"><label>Exibir até (opcional)</label><input type="date" id="av-ate" /></div>
+      </div>
+      <button class="botao terracota pequeno" id="av-salvar" style="width:auto;">Publicar aviso</button>
+      <p style="font-size:12px;color:var(--texto-suave);margin:8px 0 0;">Não escreva dados pessoais de estudantes no aviso: ele aparece para todos os responsáveis da turma escolhida.</p>
+    </div></div>
+    <div class="painel"><table><thead><tr><th>Data</th><th>Aviso</th><th>Para</th><th>Até</th><th></th></tr></thead><tbody>
+      ${(avisos || []).map(a => `<tr><td style="white-space:nowrap;">${new Date(a.criado_em).toLocaleDateString('pt-BR')}</td><td><b>${esc(a.titulo)}</b><div style="font-size:12.5px;">${esc(a.texto)}</div></td>
+        <td style="font-size:12.5px;">${a.turma_id ? esc((ESTADO.turmas.find(t => t.id === a.turma_id) || {}).nome || 'Turma') : 'Todas'}</td>
+        <td style="font-size:12.5px;">${a.publicar_ate ? formatarDataBR(a.publicar_ate) : '—'}</td>
+        <td style="white-space:nowrap;"><button class="botao secundario pequeno" data-av-alt="${a.id}" data-ativo="${a.ativo}" style="width:auto;">${a.ativo ? 'Ocultar' : 'Reativar'}</button> <button class="botao secundario pequeno" data-av-del="${a.id}" style="width:auto;">🗑️</button></td></tr>`).join('') || `<tr><td colspan="5" style="color:var(--texto-suave);">Nenhum aviso publicado.</td></tr>`}
+    </tbody></table></div>`;
+  document.getElementById('av-salvar').addEventListener('click', async (ev) => {
+    const msg = document.getElementById('av-msg');
+    const titulo = document.getElementById('av-titulo').value.trim(); const texto = document.getElementById('av-texto').value.trim();
+    if(!titulo || !texto){ msg.innerHTML = `<div class="msg-erro">Preencha o título e o texto.</div>`; return; }
+    ev.currentTarget.disabled = true;
+    const { error: e1 } = await supabase.from('portal_avisos').insert({ titulo, texto, turma_id: document.getElementById('av-turma').value || null, publicar_de: hojeISO(), publicar_ate: document.getElementById('av-ate').value || null });
+    if(e1){ msg.innerHTML = `<div class="msg-erro">${esc(e1.message)}</div>`; ev.currentTarget.disabled = false; return; }
+    appRespAvisos(alvo);
+  });
+  alvo.querySelectorAll('[data-av-alt]').forEach(b => b.addEventListener('click', async () => {
+    await supabase.from('portal_avisos').update({ ativo: b.dataset.ativo !== 'true' }).eq('id', b.dataset.avAlt); appRespAvisos(alvo);
+  }));
+  alvo.querySelectorAll('[data-av-del]').forEach(b => b.addEventListener('click', async () => {
+    if(!confirm('Excluir este aviso?')) return;
+    await supabase.from('portal_avisos').delete().eq('id', b.dataset.avDel); appRespAvisos(alvo);
+  }));
+}
+
 function renderizarCadastro(el){
   const podeDiasLetivos = ESTADO.perfil.role === 'admin' || ESTADO.perfil.role === 'secretaria';
   if(ESTADO.subCadastro === 'dias_letivos' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'renovacao' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'livros' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
+  if(ESTADO.subCadastro === 'app_resp' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   const podeBimestres = ['admin','secretaria','coordenacao'].includes(ESTADO.perfil.role);
   if(ESTADO.subCadastro === 'bimestres' && !podeBimestres) ESTADO.subCadastro = 'alunos';
   const abas = [
@@ -1766,6 +1956,7 @@ function renderizarCadastro(el){
     { id:'arquivo_morto', label:'Arquivo Inativo' },
     ...(podeDiasLetivos ? [{ id:'renovacao', label:'Renovação de Matrícula' }] : []),
     ...(podeDiasLetivos ? [{ id:'livros', label:'Livros Didáticos' }] : []),
+    ...(podeDiasLetivos ? [{ id:'app_resp', label:'App dos Responsáveis' }] : []),
   ];
   const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subCadastro===a.id?'ativa':''}" data-aba="${a.id}">${a.label}</button>`).join('');
   el.innerHTML = `<div class="subtabs">${barra}</div><div id="conteudo-cadastro"></div>`;
@@ -1780,6 +1971,7 @@ function renderizarCadastro(el){
   else if(ESTADO.subCadastro === 'arquivo_morto') renderizarArquivoMorto(alvo);
   else if(ESTADO.subCadastro === 'renovacao' && podeDiasLetivos) renderizarRenovacaoMatricula(alvo);
   else if(ESTADO.subCadastro === 'livros' && podeDiasLetivos) renderizarLivros(alvo);
+  else if(ESTADO.subCadastro === 'app_resp' && podeDiasLetivos) renderizarAppResponsaveis(alvo);
   else renderizarAlunos(alvo);
 }
 
