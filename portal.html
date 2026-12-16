@@ -61,7 +61,7 @@ const COMPONENTES = { lingua_portuguesa:'Língua Portuguesa', arte:'Arte', educa
 const nomeComp = (c) => COMPONENTES[c] || String(c).replace(/_/g, ' ');
 const fmtData = (iso) => { const [a, m, d] = String(iso).slice(0, 10).split('-'); return d + '/' + m + '/' + a; };
 const fmtNota = (n) => Number(n).toFixed(1).replace('.', ',');
-let estado = { dados: null, aluno: null, aba: 'frequencia' };
+let estado = { dados: null, aluno: null, aba: 'alertas' };
 
 // ---- instalação (PWA) ----
 let eventoInstalar = null;
@@ -160,6 +160,7 @@ function telaPrincipal(){
     ${alunos.length > 1 ? '<label for="sel-aluno" style="margin-top:0;">Estudante</label><select id="sel-aluno">' + alunos.map(a => '<option value="' + esc(a.id) + '" ' + (a.id === estado.aluno ? 'selected' : '') + '>' + esc(a.nome) + '</option>').join('') + '</select><div style="height:10px"></div>' : ''}
     ${aluno ? '<div class="cartao" style="padding:12px 16px;"><b>' + esc(aluno.nome) + '</b><div class="suave">' + esc(aluno.turma || '') + ' · ' + esc(String(aluno.turno || '').toLowerCase()) + ' · ' + esc(aluno.ano || '') + '</div></div>' : '<div class="cartao suave">Nenhum estudante matriculado vinculado ao seu cadastro.</div>'}
     <div class="abas">
+      <button data-aba="alertas" class="${estado.aba === 'alertas' ? 'on' : ''}">Alertas<span id="badge-alertas" class="oculto" style="background:#C0392B;color:#fff;border-radius:99px;padding:1px 7px;font-size:12px;margin-left:6px;"></span></button>
       <button data-aba="frequencia" class="${estado.aba === 'frequencia' ? 'on' : ''}">Frequência</button>
       <button data-aba="notas" class="${estado.aba === 'notas' ? 'on' : ''}">Notas</button>
       <button data-aba="avisos" class="${estado.aba === 'avisos' ? 'on' : ''}">Avisos</button>
@@ -170,6 +171,8 @@ function telaPrincipal(){
   const sel = document.getElementById('sel-aluno'); if(sel) sel.onchange = () => { estado.aluno = sel.value; telaPrincipal(); };
   app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { estado.aba = b.dataset.aba; telaPrincipal(); });
   const alvo = document.getElementById('conteudo');
+  if(aluno) atualizarBadge(aluno);
+  if(estado.aba === 'alertas') return viewAlertas(alvo, aluno);
   if(estado.aba === 'avisos') return viewAvisos(alvo);
   if(!aluno) return;
   if(estado.aba === 'notas') return viewNotas(alvo, aluno);
@@ -223,6 +226,33 @@ async function viewNotas(alvo, aluno){
     </div>`;
 }
 
+const chaveVisto = (id) => 'visto_alertas_' + id;
+async function atualizarBadge(aluno){
+  try{
+    const { data } = await supabase.rpc('portal_alertas', { p_aluno: aluno.id });
+    const visto = localStorage.getItem(chaveVisto(aluno.id)) || '';
+    const n = (data || []).filter(x => x.quando > visto).length;
+    const b = document.getElementById('badge-alertas');
+    if(b && estado.aba !== 'alertas'){ b.textContent = n; b.classList.toggle('oculto', n === 0); }
+  }catch(e){}
+}
+async function viewAlertas(alvo, aluno){
+  if(!aluno){ alvo.innerHTML = '<div class="cartao suave">Nenhum estudante vinculado.</div>'; return; }
+  alvo.innerHTML = '<div class="cartao suave">Carregando…</div>';
+  let a; try{ a = await chamar('portal_alertas', { p_aluno: aluno.id }); }catch{ alvo.innerHTML = '<div class="erro">Não foi possível carregar. Tente novamente.</div>'; return; }
+  if(a === null) return;
+  const visto = localStorage.getItem(chaveVisto(aluno.id)) || '';
+  const nome = esc(String(aluno.nome).split(' ')[0]);
+  const linha = (x) => {
+    const novo = x.quando > visto ? ' <span style="background:#C0392B;color:#fff;border-radius:99px;padding:1px 7px;font-size:11px;">novo</span>' : '';
+    if(x.tipo === 'falta') return '<div class="cartao aviso"><b>❌ Falta registrada' + novo + '</b><div style="margin-top:4px;">' + nome + ' faltou em ' + fmtData(x.data) + '.</div></div>';
+    if(x.tipo === 'falta_justificada') return '<div class="cartao aviso"><b>📝 Falta justificada' + novo + '</b><div style="margin-top:4px;">Falta de ' + nome + ' em ' + fmtData(x.data) + ' registrada como justificada.</div></div>';
+    return '<div class="cartao aviso"><b>⚠️ Aviso da escola' + novo + '</b><div style="white-space:pre-wrap;margin-top:4px;">' + esc(x.texto || '') + '</div><small>' + fmtData(x.data) + '</small></div>';
+  };
+  alvo.innerHTML = (a.length ? a.map(linha).join('') : '<div class="cartao suave">Nenhum alerta nos últimos 30 dias. 🎉</div>') + '<p class="suave" style="text-align:center;">Mostra faltas e avisos dos últimos 30 dias.</p>';
+  localStorage.setItem(chaveVisto(aluno.id), new Date().toISOString());
+}
+
 async function viewAvisos(alvo){
   alvo.innerHTML = '<div class="cartao suave">Carregando…</div>';
   let a; try{ a = await chamar('portal_avisos_listar'); }catch{ alvo.innerHTML = '<div class="erro">Não foi possível carregar. Tente novamente.</div>'; return; }
@@ -230,7 +260,7 @@ async function viewAvisos(alvo){
   alvo.innerHTML = a.length ? a.map(x => '<div class="cartao aviso"><b>' + esc(x.titulo) + '</b><div style="white-space:pre-wrap;margin-top:4px;">' + esc(x.texto) + '</div><small>' + fmtData(x.data) + '</small></div>').join('') : '<div class="cartao suave">Nenhum aviso no momento.</div>';
 }
 
-btnSair.onclick = async () => { await supabase.auth.signOut({ scope: 'local' }); estado = { dados: null, aluno: null, aba: 'frequencia' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
+btnSair.onclick = async () => { await supabase.auth.signOut({ scope: 'local' }); estado = { dados: null, aluno: null, aba: 'alertas' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
 supabase.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_OUT' && !estado.dados) return; });
 carregar();
 </script>

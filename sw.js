@@ -1,5 +1,5 @@
 // Service worker mínimo: guarda só a "casca" do app. Nunca guarda dados do estudante (chamadas ao Supabase passam direto pela rede).
-const CACHE = 'portal-jaime-bold-v3';
+const CACHE = 'portal-jaime-bold-v4';
 const CASCA = ['portal.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CASCA)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

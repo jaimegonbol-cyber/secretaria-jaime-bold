@@ -1868,6 +1868,35 @@ function appRespAcessos(alvo){
   carregar();
 }
 
+function ocAvisarResponsavel(reg, aluno){
+  if(!reg || !aluno) return;
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  const padrao = `Foi registrada uma ocorrência envolvendo ${aluno.nome.split(' ')[0]} em ${formatarDataBR(reg.data)}. Procure a escola para conversar.`;
+  modal.innerHTML = `
+    <div class="modal" style="max-width:480px;">
+      <div class="modal-topo"><h3>Avisar responsável</h3><button data-fechar>✕</button></div>
+      <p style="font-size:13px;margin:0 0 8px;">Estudante: <b>${esc(aluno.nome)}</b></p>
+      <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 8px;">O aviso aparece no app dos responsáveis cadastrados. Escreva só o necessário: <b>não coloque detalhes da ocorrência</b>.</p>
+      <div class="campo"><label>Mensagem</label><textarea id="oa-msg" rows="4" maxlength="400">${esc(padrao)}</textarea></div>
+      <div id="oa-aviso"></div>
+      <button class="botao terracota" id="oa-ok">Enviar aviso</button>
+    </div>`;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelector('[data-fechar]').addEventListener('click', fechar);
+  modal.addEventListener('click', (e) => { if(e.target === modal) fechar(); });
+  modal.querySelector('#oa-ok').addEventListener('click', async (ev) => {
+    const msg = modal.querySelector('#oa-msg').value.trim();
+    if(!msg){ modal.querySelector('#oa-aviso').innerHTML = `<div class="msg-erro">Escreva a mensagem.</div>`; return; }
+    ev.currentTarget.disabled = true;
+    const { error } = await supabase.from('portal_ocorrencia_avisos').insert({ ocorrencia_id: reg.id, aluno_id: reg.aluno_id, mensagem: msg });
+    if(error){ modal.querySelector('#oa-aviso').innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; ev.currentTarget.disabled = false; return; }
+    modal.querySelector('.modal').innerHTML = `<div class="msg-ok" style="margin:10px 0;">✅ Aviso enviado. Os responsáveis que usam o app já podem ver.</div><button class="botao terracota" data-fechar>Fechar</button>`;
+    modal.querySelector('[data-fechar]').addEventListener('click', fechar);
+  });
+}
+
 async function appRespModalVincular(reg, aoConcluir){
   const { data: funcs, error } = await supabase.rpc('portal_funcionarios_listar');
   if(error){ alert(error.message); return; }
@@ -11447,6 +11476,7 @@ async function carregarOcorrencias(conteudo, elPai){
             ${!r.presenca_responsavel_confirmada ? `<button class="botao secundario pequeno" style="width:auto;color:#2E7D5B;border-color:#2E7D5B;" data-confirmar-presenca="${r.id}">✅ Confirmar presença</button>` : ''}
             <button class="botao secundario pequeno" style="width:auto;" data-imprimir-ficha="${r.id}">Imprimir ficha</button>
             ${r.grupo_ocorrencia_id ? `<button class="botao secundario pequeno" style="width:auto;" data-imprimir-conjunta="${r.grupo_ocorrencia_id}">🖨️ Ficha conjunta</button>` : ''}
+            <button class="botao secundario pequeno" style="width:auto;" data-avisar-resp="${r.id}" title="Envia um aviso curto ao app dos responsáveis (sem detalhes da ocorrência)">📣 Avisar responsável</button>
             <button class="botao terracota pequeno" style="width:auto;" data-gerar-comunicado="${r.id}">Gerar comunicado</button>
             <button class="botao secundario pequeno" style="width:auto;" data-editar-ocorrencia="${r.id}">Editar</button>
             <button class="botao secundario pequeno" style="width:auto;color:var(--erro);border-color:var(--erro);" data-excluir-ocorrencia="${r.id}">Excluir</button>
@@ -11499,6 +11529,9 @@ async function carregarOcorrencias(conteudo, elPai){
       const registro = registros.find(r => r.id === b.dataset.imprimirFicha);
       imprimirFichaOcorrencia(registro, aluno);
     });
+  });
+  conteudo.querySelectorAll('[data-avisar-resp]').forEach(b => {
+    b.addEventListener('click', () => ocAvisarResponsavel(registros.find(r => r.id === b.dataset.avisarResp), aluno));
   });
   conteudo.querySelectorAll('[data-gerar-comunicado]').forEach(b => {
     b.addEventListener('click', () => {
