@@ -296,8 +296,12 @@
 
   @media (max-width:760px){
     .shell{flex-direction:column;}
-    .nav{width:100%;flex-direction:row;align-items:center;overflow-x:auto;}
-    .nav .marca{padding:6px 12px 6px 0;}
+    .nav{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px 8px 6px;overflow:visible;flex-shrink:0;}
+    .nav .marca{grid-column:1/-1;padding:0 0 2px 2px;min-height:36px;}
+    .nav .marca .selo{width:34px;height:34px;}
+    .nav .marca div:not(.selo){display:none;}
+    .nav a{flex-direction:column;justify-content:center;gap:1px;margin:0;padding:6px 2px;font-size:10.5px;line-height:1.15;text-align:center;min-width:0;overflow-wrap:anywhere;}
+    .nav a span{font-size:18px;line-height:1;}
     .nav .rodape{display:none;}
     .principal{padding:18px;}
     .grade-2{grid-template-columns:1fr;}
