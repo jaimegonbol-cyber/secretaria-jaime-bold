@@ -2086,6 +2086,17 @@ function appRespModalCodigo(reg, codigo){
   });
 }
 
+function avisoImagemUrl(path){
+  return supabase.storage.from('portal-avisos').getPublicUrl(path).data.publicUrl;
+}
+async function reduzirImagemAviso(file){
+  const bmp = await createImageBitmap(file);
+  const escala = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * escala); c.height = Math.round(bmp.height * escala);
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('falha')), 'image/jpeg', 0.85));
+}
 async function appRespAvisos(alvo){
   const turmas = turmasAnoAtual().slice().sort((a, b) => ordemCronologicaTurma(a.nome) - ordemCronologicaTurma(b.nome) || a.nome.localeCompare(b.nome, 'pt-BR'));
   alvo.innerHTML = `<p style="color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
@@ -2095,8 +2106,12 @@ async function appRespAvisos(alvo){
     <div class="painel" style="margin-bottom:12px;"><div style="padding:12px 14px;">
       <b>Novo aviso para os responsáveis</b>
       <div id="av-msg"></div>
-      <div class="campo"><label>Título</label><input type="text" id="av-titulo" maxlength="120" /></div>
-      <div class="campo"><label>Texto</label><textarea id="av-texto" rows="4" maxlength="2000"></textarea></div>
+      <div class="campo"><label>Título</label><input type="text" id="av-titulo" maxlength="120" style="width:100%;box-sizing:border-box;" /></div>
+      <div class="campo"><label>Texto</label><textarea id="av-texto" rows="10" maxlength="2000" style="width:100%;min-height:200px;resize:vertical;font-size:15px;line-height:1.45;box-sizing:border-box;"></textarea><div style="font-size:11.5px;color:var(--texto-suave);text-align:right;" id="av-cont">0 / 2000</div></div>
+      <div class="campo"><label>Card ou imagem (opcional)</label>
+        <input type="file" id="av-img" accept="image/jpeg,image/png,image/webp" />
+        <div id="av-prev" style="margin-top:8px;"></div>
+        <div style="font-size:11.5px;color:var(--texto-suave);">JPG, PNG ou WEBP. A imagem é reduzida automaticamente. Ela fica visível para os responsáveis da turma escolhida: não use imagens com dados pessoais de estudantes.</div></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
         <div class="campo"><label>Para</label><select id="av-turma"><option value="">Todas as turmas</option>${turmas.map(t => `<option value="${t.id}">${esc(t.nome)} · ${esc(t.turno || '')}</option>`).join('')}</select></div>
         <div class="campo"><label>Exibir até (opcional)</label><input type="date" id="av-ate" /></div>
@@ -2105,18 +2120,38 @@ async function appRespAvisos(alvo){
       <p style="font-size:12px;color:var(--texto-suave);margin:8px 0 0;">Não escreva dados pessoais de estudantes no aviso: ele aparece para todos os responsáveis da turma escolhida.</p>
     </div></div>
     <div class="painel"><table><thead><tr><th>Data</th><th>Aviso</th><th>Para</th><th>Até</th><th></th></tr></thead><tbody>
-      ${(avisos || []).map(a => `<tr><td style="white-space:nowrap;">${new Date(a.criado_em).toLocaleDateString('pt-BR')}</td><td><b>${esc(a.titulo)}</b><div style="font-size:12.5px;">${esc(a.texto)}</div></td>
+      ${(avisos || []).map(a => `<tr><td style="white-space:nowrap;">${new Date(a.criado_em).toLocaleDateString('pt-BR')}</td><td><b>${esc(a.titulo)}</b><div style="font-size:12.5px;white-space:pre-wrap;">${esc(a.texto)}</div>${a.imagem_path ? `<a href="${esc(avisoImagemUrl(a.imagem_path))}" target="_blank" rel="noopener"><img src="${esc(avisoImagemUrl(a.imagem_path))}" alt="" style="margin-top:6px;max-width:140px;max-height:110px;border-radius:8px;border:1px solid var(--borda);" /></a>` : ''}</td>
         <td style="font-size:12.5px;">${a.turma_id ? esc((ESTADO.turmas.find(t => t.id === a.turma_id) || {}).nome || 'Turma') : 'Todas'}</td>
         <td style="font-size:12.5px;">${a.publicar_ate ? formatarDataBR(a.publicar_ate) : '—'}</td>
         <td style="white-space:nowrap;"><button class="botao secundario pequeno" data-av-alt="${a.id}" data-ativo="${a.ativo}" style="width:auto;">${a.ativo ? 'Ocultar' : 'Reativar'}</button> <button class="botao secundario pequeno" data-av-del="${a.id}" style="width:auto;">🗑️</button></td></tr>`).join('') || `<tr><td colspan="5" style="color:var(--texto-suave);">Nenhum aviso publicado.</td></tr>`}
     </tbody></table></div>`;
+  let imagemAviso = null;
+  const txt = document.getElementById('av-texto');
+  txt.addEventListener('input', () => { document.getElementById('av-cont').textContent = txt.value.length + ' / 2000'; });
+  document.getElementById('av-img').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; const prev = document.getElementById('av-prev'); const msg = document.getElementById('av-msg');
+    imagemAviso = null; prev.innerHTML = ''; msg.innerHTML = '';
+    if(!f) return;
+    if(!/^image\/(jpeg|png|webp)$/.test(f.type)){ msg.innerHTML = `<div class="msg-erro">Escolha uma imagem JPG, PNG ou WEBP.</div>`; e.target.value = ''; return; }
+    try{
+      imagemAviso = await reduzirImagemAviso(f);
+      prev.innerHTML = `<img src="${URL.createObjectURL(imagemAviso)}" alt="" style="max-width:220px;max-height:180px;border-radius:8px;border:1px solid var(--borda);" /> <button class="botao secundario pequeno" id="av-img-x" style="width:auto;">Remover imagem</button>`;
+      document.getElementById('av-img-x').addEventListener('click', () => { imagemAviso = null; prev.innerHTML = ''; document.getElementById('av-img').value = ''; });
+    }catch(err){ msg.innerHTML = `<div class="msg-erro">Não foi possível ler a imagem.</div>`; e.target.value = ''; }
+  });
   document.getElementById('av-salvar').addEventListener('click', async (ev) => {
     const msg = document.getElementById('av-msg');
     const titulo = document.getElementById('av-titulo').value.trim(); const texto = document.getElementById('av-texto').value.trim();
     if(!titulo || !texto){ msg.innerHTML = `<div class="msg-erro">Preencha o título e o texto.</div>`; return; }
     ev.currentTarget.disabled = true;
-    const { error: e1 } = await supabase.from('portal_avisos').insert({ titulo, texto, turma_id: document.getElementById('av-turma').value || null, publicar_de: hojeISO(), publicar_ate: document.getElementById('av-ate').value || null });
-    if(e1){ msg.innerHTML = `<div class="msg-erro">${esc(e1.message)}</div>`; ev.currentTarget.disabled = false; return; }
+    let imagem_path = null;
+    if(imagemAviso){
+      imagem_path = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)) + '.jpg';
+      const { error: eu } = await supabase.storage.from('portal-avisos').upload(imagem_path, imagemAviso, { contentType: 'image/jpeg', upsert: false });
+      if(eu){ msg.innerHTML = `<div class="msg-erro">Não foi possível enviar a imagem: ${esc(eu.message)}</div>`; ev.currentTarget.disabled = false; return; }
+    }
+    const { error: e1 } = await supabase.from('portal_avisos').insert({ titulo, texto, imagem_path, turma_id: document.getElementById('av-turma').value || null, publicar_de: hojeISO(), publicar_ate: document.getElementById('av-ate').value || null });
+    if(e1){ if(imagem_path) await supabase.storage.from('portal-avisos').remove([imagem_path]); msg.innerHTML = `<div class="msg-erro">${esc(e1.message)}</div>`; ev.currentTarget.disabled = false; return; }
     appRespAvisos(alvo);
   });
   alvo.querySelectorAll('[data-av-alt]').forEach(b => b.addEventListener('click', async () => {
@@ -2124,7 +2159,10 @@ async function appRespAvisos(alvo){
   }));
   alvo.querySelectorAll('[data-av-del]').forEach(b => b.addEventListener('click', async () => {
     if(!confirm('Excluir este aviso?')) return;
-    await supabase.from('portal_avisos').delete().eq('id', b.dataset.avDel); appRespAvisos(alvo);
+    const reg = (avisos || []).find(x => x.id === b.dataset.avDel);
+    await supabase.from('portal_avisos').delete().eq('id', b.dataset.avDel);
+    if(reg && reg.imagem_path) await supabase.storage.from('portal-avisos').remove([reg.imagem_path]);
+    appRespAvisos(alvo);
   }));
 }
 
