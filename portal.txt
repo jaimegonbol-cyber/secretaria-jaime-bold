@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#15325C" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Escola Jaime Bold" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<title>Responsáveis · Escola Jaime Gonçalves Bold</title>
+<style>
+  :root{--azul:#15325C;--azul2:#1F4573;--verde:#1F6B3A;--vermelho:#B4432E;--fundo:#F2F4F8;--borda:#DDE3EC;--texto:#1B2433;--suave:#5E6B80;}
+  *{box-sizing:border-box;} html,body{margin:0;padding:0;}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--fundo);color:var(--texto);font-size:16px;line-height:1.45;padding-bottom:env(safe-area-inset-bottom);}
+  header{background:var(--azul);color:#fff;padding:14px 16px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  header b{display:block;font-size:16px;} header span{font-size:12.5px;opacity:.8;}
+  main{max-width:640px;margin:0 auto;padding:14px;}
+  .cartao{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:16px;margin-bottom:12px;}
+  h2{font-size:18px;margin:0 0 10px;} h3{font-size:15px;margin:14px 0 6px;}
+  label{display:block;font-size:13.5px;font-weight:600;margin:12px 0 4px;}
+  input,select{width:100%;font-size:16px;padding:12px;border:1px solid #BCC6D6;border-radius:10px;background:#fff;}
+  button{font:inherit;cursor:pointer;} .btn{display:block;width:100%;background:var(--azul);color:#fff;border:0;border-radius:10px;padding:13px;font-weight:700;margin-top:16px;}
+  .btn.sec{background:#fff;color:var(--azul);border:1px solid var(--azul);} .btn:disabled{opacity:.6;}
+  .link{background:none;border:0;color:var(--azul2);text-decoration:underline;padding:8px 0;font-size:14.5px;}
+  .erro{background:#FDECEA;color:#8A2A1B;border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px;}
+  .ok{background:#E7F5EC;color:#155B2E;border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px;}
+  .abas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px;}
+  .abas button{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;border:1px solid var(--borda);background:#fff;border-radius:12px;padding:8px 2px;font-weight:600;font-size:12px;line-height:1.15;color:var(--suave);}
+  .abas button .ic{font-size:19px;line-height:1;}
+  .abas button .bd{position:absolute;top:3px;right:4px;background:#C0392B;color:#fff;border-radius:99px;padding:0 6px;font-size:11px;line-height:16px;min-width:16px;}
+  .abas button.on{background:var(--azul);color:#fff;border-color:var(--azul);}
+  .grande{font-size:46px;font-weight:800;line-height:1;} .bom{color:var(--verde);} .ruim{color:var(--vermelho);}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;} .chip{flex:1;min-width:92px;background:var(--fundo);border-radius:10px;padding:10px;text-align:center;font-size:12.5px;color:var(--suave);} .chip b{display:block;font-size:20px;color:var(--texto);}
+  table{width:100%;border-collapse:collapse;font-size:14.5px;} th,td{padding:8px 6px;border-bottom:1px solid var(--borda);text-align:center;} th:first-child,td:first-child{text-align:left;} th{font-size:12.5px;color:var(--suave);}
+  .barra{height:8px;background:#E6EBF2;border-radius:6px;overflow:hidden;margin-top:4px;} .barra i{display:block;height:100%;background:var(--vermelho);}
+  .aviso{border-left:4px solid var(--azul2);} .aviso small{color:var(--suave);}
+  .suave{color:var(--suave);font-size:13px;} .oculto{display:none !important;}
+  #instalar{background:#FFF8E1;border:1px solid #F0D98A;} 
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:center;gap:12px;min-width:0;"><img src="./icon-192.png" alt="" style="width:54px;height:54px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #fff;flex-shrink:0;"><div><b>Escola Municipal Jaime Gonçalves Bold</b><span id="sub">Aplicativo dos responsáveis</span></div></div>
+  <div style="display:flex;gap:14px;align-items:center;">
+    <a class="link oculto" id="ir-secretaria" href="./" style="color:#fff;font-weight:700;">Secretaria</a>
+    <button class="link oculto" id="sair" style="color:#fff;">Sair</button>
+  </div>
+</header>
+<main id="app"></main>
+
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+const SUPABASE_URL = 'https://gubmypyydtdvpvglwiuq.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd1Ym15cHl5ZHRkdnB2Z2x3aXVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ0NjI3OTQsImV4cCI6MjEwMDAzODc5NH0.vV0v8QiWzauOvMkgs8KHDYA2C6BXuoYgkSl8ndWjPqU';
+// Sessão própria do app dos responsáveis: não se mistura com o login da secretaria no mesmo navegador.
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: 'sb-portal-responsaveis-auth' } });
+const app = document.getElementById('app');
+const btnSair = document.getElementById('sair');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MESES = ['', 'Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const COMPONENTES = { lingua_portuguesa:'Língua Portuguesa', arte:'Arte', educacao_fisica:'Educação Física', matematica:'Matemática', ciencias:'Ciências', historia:'História', geografia:'Geografia', ensino_religioso:'Ensino Religioso', lingua_inglesa:'Língua Inglesa', edhc:'Ed. Dir. Hum. e Cidadania', edi:'EDI' };
+const nomeComp = (c) => COMPONENTES[c] || String(c).replace(/_/g, ' ');
+const fmtData = (iso) => { const [a, m, d] = String(iso).slice(0, 10).split('-'); return d + '/' + m + '/' + a; };
+const fmtNota = (n) => Number(n).toFixed(1).replace('.', ',');
+let estado = { dados: null, aluno: null, aba: 'alertas' };
+
+// ---- instalação (PWA) ----
+let eventoInstalar = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); eventoInstalar = e; mostrarInstalar(); });
+function ehIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone; }
+function mostrarInstalar(){
+  const alvo = document.getElementById('instalar'); if(!alvo) return;
+  if(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone) return;
+  if(eventoInstalar){ alvo.classList.remove('oculto'); alvo.innerHTML = '<b>Instale o aplicativo</b><div class="suave">Acesse mais rápido pela tela inicial do celular.</div><button class="btn sec" id="btn-instalar">Instalar</button>'; document.getElementById('btn-instalar').onclick = async () => { eventoInstalar.prompt(); await eventoInstalar.userChoice; eventoInstalar = null; alvo.classList.add('oculto'); }; }
+  else if(ehIOS()){ alvo.classList.remove('oculto'); alvo.innerHTML = '<b>Instale o aplicativo</b><div class="suave">No iPhone: toque em <b>Compartilhar</b> (quadrado com seta) e depois em <b>"Adicionar à Tela de Início"</b>.</div>'; }
+}
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ---- telas ----
+function telaLogin(msgOk){
+  btnSair.classList.add('oculto'); document.getElementById('ir-secretaria').classList.add('oculto');
+  app.innerHTML = `
+    <div id="instalar" class="cartao oculto"></div>
+    <div class="cartao">
+      <h2>Entrar</h2>
+      <p class="suave" style="margin-top:0;">Acompanhe a frequência, as notas e os avisos do(a) seu(sua) filho(a).</p>
+      <form id="f-login" autocomplete="on">
+        <label for="email">E-mail</label><input id="email" type="email" autocomplete="username" inputmode="email" required />
+        <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required />
+        <button class="btn" type="submit">Entrar</button>
+      </form>
+      <div id="msg">${msgOk ? '<div class="ok">' + esc(msgOk) + '</div>' : ''}</div>
+      <button class="link" id="ir-ativar">Primeiro acesso ou esqueci a senha</button>
+    </div>`;
+  mostrarInstalar();
+  document.getElementById('ir-ativar').onclick = telaAtivar;
+  document.getElementById('f-login').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true; const msg = document.getElementById('msg'); msg.innerHTML = '';
+    const { error } = await supabase.auth.signInWithPassword({ email: document.getElementById('email').value.trim().toLowerCase(), password: document.getElementById('senha').value });
+    if(error){ msg.innerHTML = '<div class="erro">E-mail ou senha incorretos.</div>'; btn.disabled = false; return; }
+    await carregar();
+  };
+}
+
+function telaAtivar(){
+  app.innerHTML = `
+    <div class="cartao">
+      <h2>Primeiro acesso</h2>
+      <p class="suave" style="margin-top:0;">Use o e-mail cadastrado na escola e o <b>código de acesso</b> entregue pela secretaria. Se você esqueceu a senha, peça um novo código à escola.</p>
+      <form id="f-ativar">
+        <label for="a-email">E-mail cadastrado na escola</label><input id="a-email" type="email" inputmode="email" autocomplete="username" required />
+        <label for="a-cod">Código de acesso</label><input id="a-cod" type="text" autocapitalize="characters" autocomplete="off" placeholder="Ex.: K7M4-QX9R" maxlength="12" required />
+        <label for="a-s1">Crie uma senha (mínimo 8 caracteres)</label><input id="a-s1" type="password" autocomplete="new-password" minlength="8" required />
+        <label for="a-s2">Repita a senha</label><input id="a-s2" type="password" autocomplete="new-password" minlength="8" required />
+        <button class="btn" type="submit">Ativar acesso</button>
+      </form>
+      <div id="msg"></div>
+      <button class="link" id="voltar">Voltar</button>
+    </div>`;
+  document.getElementById('voltar').onclick = () => telaLogin();
+  document.getElementById('f-ativar').onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('msg'); msg.innerHTML = '';
+    const s1 = document.getElementById('a-s1').value;
+    if(s1 !== document.getElementById('a-s2').value){ msg.innerHTML = '<div class="erro">As senhas não são iguais.</div>'; return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Ativando…';
+    const email = document.getElementById('a-email').value.trim().toLowerCase();
+    try{
+      const r = await fetch(SUPABASE_URL + '/functions/v1/portal-ativar', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY }, body: JSON.stringify({ email, codigo: document.getElementById('a-cod').value, senha: s1 }) });
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok || !j.ok){ msg.innerHTML = '<div class="erro">' + esc(j.erro || 'Não foi possível ativar. Tente novamente.') + '</div>'; btn.disabled = false; btn.textContent = 'Ativar acesso'; return; }
+      const { error } = await supabase.auth.signInWithPassword({ email, password: s1 });
+      if(error){ telaLogin('Acesso ativado! Entre com seu e-mail e senha.'); return; }
+      await carregar();
+    }catch{ msg.innerHTML = '<div class="erro">Sem conexão. Verifique a internet e tente de novo.</div>'; btn.disabled = false; btn.textContent = 'Ativar acesso'; }
+  };
+}
+
+async function carregar(){
+  app.innerHTML = '<div class="cartao suave">Carregando…</div>';
+  const { data: sess } = await supabase.auth.getSession();
+  if(!sess.session){ telaLogin(); return; }
+  const { data, error } = await supabase.rpc('portal_eu');
+  if(error || !data){
+    await supabase.auth.signOut({ scope: 'local' });
+    telaLogin(); document.getElementById('msg').innerHTML = '<div class="erro">Seu acesso não está ativo. Procure a secretaria da escola.</div>'; return;
+  }
+  estado.dados = data; estado.aluno = estado.aluno && data.estudantes.some(e => e.id === estado.aluno) ? estado.aluno : (data.estudantes[0] || {}).id;
+  btnSair.classList.remove('oculto');
+  document.getElementById('ir-secretaria').classList.toggle('oculto', !data.funcionario);
+  telaPrincipal();
+}
+
+function telaPrincipal(){
+  const d = estado.dados; const alunos = d.estudantes;
+  const aluno = alunos.find(a => a.id === estado.aluno);
+  document.getElementById('sub').textContent = 'Olá, ' + (d.nome || '').split(' ')[0];
+  app.innerHTML = `
+    <div id="instalar" class="cartao oculto"></div>
+    ${alunos.length > 1 ? '<label for="sel-aluno" style="margin-top:0;">Estudante</label><select id="sel-aluno">' + alunos.map(a => '<option value="' + esc(a.id) + '" ' + (a.id === estado.aluno ? 'selected' : '') + '>' + esc(a.nome) + '</option>').join('') + '</select><div style="height:10px"></div>' : ''}
+    ${aluno ? '<div class="cartao" style="padding:12px 16px;"><b>' + esc(aluno.nome) + '</b><div class="suave">' + esc(aluno.turma || '') + ' · ' + esc(String(aluno.turno || '').toLowerCase()) + ' · ' + esc(aluno.ano || '') + '</div></div>' : '<div class="cartao suave">Nenhum estudante matriculado vinculado ao seu cadastro.</div>'}
+    <div class="abas">
+      <button data-aba="alertas" class="${estado.aba === 'alertas' ? 'on' : ''}"><span class="ic">🔔</span>Alertas<span id="badge-alertas" class="bd oculto"></span></button>
+      <button data-aba="frequencia" class="${estado.aba === 'frequencia' ? 'on' : ''}"><span class="ic">📅</span>Frequência</button>
+      <button data-aba="notas" class="${estado.aba === 'notas' ? 'on' : ''}"><span class="ic">📝</span>Notas</button>
+      <button data-aba="avisos" class="${estado.aba === 'avisos' ? 'on' : ''}"><span class="ic">📢</span>Avisos</button>
+    </div>
+    <div id="conteudo"></div>
+    <p class="suave" style="text-align:center;margin-top:18px;">Os dados são exibidos somente para o responsável cadastrado na escola. Em caso de dúvida, procure a secretaria.</p>`;
+  mostrarInstalar();
+  const sel = document.getElementById('sel-aluno'); if(sel) sel.onchange = () => { estado.aluno = sel.value; telaPrincipal(); };
+  app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { estado.aba = b.dataset.aba; telaPrincipal(); });
+  const alvo = document.getElementById('conteudo');
+  if(aluno) atualizarBadge(aluno);
+  if(estado.aba === 'alertas') return viewAlertas(alvo, aluno);
+  if(estado.aba === 'avisos') return viewAvisos(alvo);
+  if(!aluno) return;
+  if(estado.aba === 'notas') return viewNotas(alvo, aluno);
+  return viewFrequencia(alvo, aluno);
+}
+
+async function chamar(nome, args){
+  const { data, error } = await supabase.rpc(nome, args);
+  if(error){
+    if(/jwt|auth|permission|Sem permiss/i.test(error.message || '')){ await supabase.auth.signOut({ scope: 'local' }); telaLogin(); return null; }
+    throw error;
+  }
+  return data;
+}
+
+async function viewFrequencia(alvo, aluno){
+  alvo.innerHTML = '<div class="cartao suave">Carregando…</div>';
+  let f; try{ f = await chamar('portal_frequencia', { p_aluno: aluno.id, p_ano: null }); }catch{ alvo.innerHTML = '<div class="erro">Não foi possível carregar. Tente novamente.</div>'; return; }
+  if(!f) return;
+  if(!f.total){ alvo.innerHTML = '<div class="cartao suave">Ainda não há chamadas registradas em ' + esc(f.ano) + '.</div>'; return; }
+  const cor = f.percentual >= 75 ? 'bom' : 'ruim';
+  alvo.innerHTML = `
+    <div class="cartao">
+      <h2>Frequência em ${esc(f.ano)}</h2>
+      <div class="grande ${cor}">${String(f.percentual).replace('.', ',')}%</div>
+      <div class="suave">Presença nos dias com chamada registrada. A frequência mínima exigida é de 75%.</div>
+      <div class="chips"><div class="chip"><b>${f.presentes}</b>presenças</div><div class="chip"><b>${f.faltas}</b>faltas</div><div class="chip"><b>${f.justificadas}</b>justificadas</div></div>
+      ${f.percentual < 75 ? '<div class="erro">A frequência está abaixo de 75%. Procure a escola para conversar sobre o acompanhamento do(a) estudante.</div>' : ''}
+    </div>
+    <div class="cartao"><h3 style="margin-top:0;">Faltas por mês</h3>
+      ${f.meses.map(m => '<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;"><span>' + MESES[m.mes] + '</span><span class="suave">' + m.faltas + ' falta(s) em ' + m.total + ' dia(s)</span></div><div class="barra"><i style="width:' + Math.min(100, Math.round(100 * m.faltas / m.total)) + '%"></i></div></div>').join('')}
+    </div>
+    ${f.ultimas_faltas.length ? '<div class="cartao"><h3 style="margin-top:0;">Últimas faltas</h3>' + f.ultimas_faltas.map(x => '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--borda);"><span>' + fmtData(x.data) + '</span><span class="suave">' + (x.status === 'falta_justificada' ? 'justificada' : 'falta') + '</span></div>').join('') + '</div>' : ''}`;
+}
+
+async function viewNotas(alvo, aluno){
+  alvo.innerHTML = '<div class="cartao suave">Carregando…</div>';
+  let n; try{ n = await chamar('portal_notas', { p_aluno: aluno.id, p_ano: null }); }catch{ alvo.innerHTML = '<div class="erro">Não foi possível carregar. Tente novamente.</div>'; return; }
+  if(!n) return;
+  const lib = n.bimestres_liberados || [];
+  if(!lib.length){ alvo.innerHTML = '<div class="cartao"><h2>Notas de ' + esc(n.ano) + '</h2><p class="suave">As notas de cada bimestre aparecem aqui quando o bimestre é encerrado pela escola.</p></div>'; return; }
+  const comps = [...new Set(n.notas.map(x => x.componente))].sort((a, b) => nomeComp(a).localeCompare(nomeComp(b), 'pt-BR'));
+  const mapa = {}; n.notas.forEach(x => { mapa[x.componente + '|' + x.bimestre] = x.media; });
+  alvo.innerHTML = `
+    <div class="cartao">
+      <h2>Médias por bimestre — ${esc(n.ano)}</h2>
+      <table><thead><tr><th>Componente</th>${[1, 2, 3, 4].map(b => '<th>' + b + 'º</th>').join('')}</tr></thead><tbody>
+      ${comps.map(c => '<tr><td>' + esc(nomeComp(c)) + '</td>' + [1, 2, 3, 4].map(b => { const v = mapa[c + '|' + b]; return '<td>' + (lib.includes(b) ? (v == null ? '—' : '<b class="' + (v >= 6 ? 'bom' : 'ruim') + '">' + fmtNota(v) + '</b>') : '<span class="suave">·</span>') + '</td>'; }).join('') + '</tr>').join('') || '<tr><td colspan="5" class="suave">Sem notas lançadas.</td></tr>'}
+      </tbody></table>
+      <p class="suave">Média mínima para aprovação: 6,0. Bimestres ainda não encerrados aparecem com "·".</p>
+    </div>`;
+}
+
+const chaveVisto = (id) => 'visto_alertas_' + id;
+async function atualizarBadge(aluno){
+  try{
+    const { data } = await supabase.rpc('portal_alertas', { p_aluno: aluno.id });
+    const visto = localStorage.getItem(chaveVisto(aluno.id)) || '';
+    const n = (data || []).filter(x => x.quando > visto).length;
+    const b = document.getElementById('badge-alertas');
+    if(b && estado.aba !== 'alertas'){ b.textContent = n; b.classList.toggle('oculto', n === 0); }
+  }catch(e){}
+}
+async function viewAlertas(alvo, aluno){
+  if(!aluno){ alvo.innerHTML = '<div class="cartao suave">Nenhum estudante vinculado.</div>'; return; }
+  alvo.innerHTML = '<div class="cartao suave">Carregando…</div>';
+  let a; try{ a = await chamar('portal_alertas', { p_aluno: aluno.id }); }catch{ alvo.innerHTML = '<div class="erro">Não foi possível carregar. Tente novamente.</div>'; return; }
+  if(a === null) return;
+  const visto = localStorage.getItem(chaveVisto(aluno.id)) || '';
+  const nome = esc(String(aluno.nome).split(' ')[0]);
+  const linha = (x) => {
+    const novo = x.quando > visto ? ' <span style="background:#C0392B;color:#fff;border-radius:99px;padding:1px 7px;font-size:11px;">novo</span>' : '';
+    if(x.tipo === 'falta') return '<div class="cartao aviso"><b>❌ Falta registrada' + novo + '</b><div style="margin-top:4px;">' + nome + ' faltou em ' + fmtData(x.data) + '.</div></div>';
+    if(x.tipo === 'falta_justificada') return '<div class="cartao aviso"><b>📝 Falta justificada' + novo + '</b><div style="margin-top:4px;">Falta de ' + nome + ' em ' + fmtData(x.data) + ' registrada como justificada.</div></div>';
+    return '<div class="cartao aviso"><b>⚠️ Aviso da escola' + novo + '</b><div style="white-space:pre-wrap;margin-top:4px;">' + esc(x.texto || '') + '</div><small>' + fmtData(x.data) + '</small></div>';
+  };
+  alvo.innerHTML = (a.length ? a.map(linha).join('') : '<div class="cartao suave">Nenhum alerta nos últimos 30 dias. 🎉</div>') + '<p class="suave" style="text-align:center;">Mostra faltas e avisos dos últimos 30 dias.</p>';
+  localStorage.setItem(chaveVisto(aluno.id), new Date().toISOString());
+}
+
+const imgAviso = (p) => SUPABASE_URL + '/storage/v1/object/public/portal-avisos/' + encodeURIComponent(p);
+async function viewAvisos(alvo){
+  alvo.innerHTML = '<div class="cartao suave">Carregando…</div>';
+  let a; try{ a = await chamar('portal_avisos_listar'); }catch{ alvo.innerHTML = '<div class="erro">Não foi possível carregar. Tente novamente.</div>'; return; }
+  if(a === null) return;
+  alvo.innerHTML = a.length ? a.map(x => '<div class="cartao aviso"><b>' + esc(x.titulo) + '</b><div style="white-space:pre-wrap;margin-top:4px;">' + esc(x.texto) + '</div>' + (x.imagem ? '<a href="' + esc(imgAviso(x.imagem)) + '" target="_blank" rel="noopener"><img src="' + esc(imgAviso(x.imagem)) + '" alt="" loading="lazy" style="width:100%;height:auto;border-radius:10px;margin-top:8px;display:block;"></a>' : '') + '<small>' + fmtData(x.data) + '</small></div>').join('') : '<div class="cartao suave">Nenhum aviso no momento.</div>';
+}
+
+btnSair.onclick = async () => { await supabase.auth.signOut({ scope: 'local' }); estado = { dados: null, aluno: null, aba: 'alertas' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
+supabase.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_OUT' && !estado.dados) return; });
+carregar();
+</script>
+</body>
+</html>
