@@ -1206,7 +1206,7 @@ function renderizarPainel(el){
     const turnoTxt = (info.turno || '').trim();
     const turnoFormatado = turnoTxt ? turnoTxt.charAt(0).toUpperCase() + turnoTxt.slice(1).toLowerCase() : '';
     const sufixoAno = info.ano !== anoLetivoAtual() ? ` (${info.ano})` : '';
-    return { nome: info.nome, total: info.total, rotulo: (turnoFormatado ? `${info.nome} · ${turnoFormatado}` : info.nome) + sufixoAno, capacidade: capacidadeMaximaTurma(info.nome) };
+    return { nome: info.nome, total: info.total, rotulo: (turnoFormatado ? `${info.nome} · ${turnoFormatado}` : info.nome) + sufixoAno, capacidade: capacidadeMaximaTurma(info.nome, info.ano) };
   });
   const alturaPainelGraficos = 260;
   const alturaGraficoEtapa = alturaPainelGraficos;
@@ -2201,6 +2201,7 @@ function renderizarCadastro(el){
   const abas = [
     { id:'alunos', label:'Estudantes' },
     { id:'turmas', label:'Turmas' },
+    { id:'salas', label:'Salas' },
     { id:'funcionarios', label:'Funcionário' },
     ...(podeDiasLetivos ? [{ id:'dias_letivos', label:'Dias Letivos' }] : []),
     ...(podeBimestres ? [{ id:'bimestres', label:'Bimestres' }] : []),
@@ -2216,6 +2217,7 @@ function renderizarCadastro(el){
   }));
   const alvo = el.querySelector('#conteudo-cadastro');
   if(ESTADO.subCadastro === 'turmas') renderizarTurmas(alvo);
+  else if(ESTADO.subCadastro === 'salas') renderizarSalas(alvo);
   else if(ESTADO.subCadastro === 'funcionarios') renderizarFuncionarios(alvo);
   else if(ESTADO.subCadastro === 'dias_letivos' && podeDiasLetivos) renderizarDiasLetivos(alvo);
   else if(ESTADO.subCadastro === 'bimestres' && podeBimestres) renderizarBimestres(alvo);
@@ -3446,14 +3448,15 @@ async function renderizarTurmas(el){
         : `<span class="pill verde" title="${qtdDisciplinas} disciplina(s) com professor vinculado">✅ ${qtdDisciplinas} disciplina(s)</span>`;
     }
     const qtdAtual = contagem[t.id]||0;
-    const capacidade = capacidadeMaximaTurma(t.nome);
+    const capacidade = capacidadeMaximaTurma(t.nome, t.ano_letivo);
+    const minimoTurma = quantidadeMinimaTurma(t.nome, t.ano_letivo);
     let celulaEstudantes;
     if(capacidade === null){
       celulaEstudantes = `${qtdAtual} estudante(s)`;
     } else {
       const vagas = capacidade - qtdAtual;
       const corOcupacao = vagas < 0 ? '#B4432E' : vagas === 0 ? '#D98A1F' : 'var(--texto)';
-      celulaEstudantes = `<span style="color:${corOcupacao};font-weight:600;" title="Capacidade máxima: ${capacidade} (norma do município)">${qtdAtual}/${capacidade}</span>`;
+      celulaEstudantes = `<span style="color:${corOcupacao};font-weight:600;" title="Capacidade máxima: ${capacidade}${minimoTurma ? ' · mínimo: ' + minimoTurma + ' (Portaria SEEPA 166/2026; turmas abaixo do mínimo até 28/02 podem ser desfeitas)' : ' (norma do município)'}">${qtdAtual}/${capacidade}</span>${minimoTurma ? `<span style="font-size:11px;color:var(--texto-suave);"> (mín. ${minimoTurma})</span>` : ''}`;
     }
     return `
     <tr data-id="${t.id}">
@@ -3500,6 +3503,167 @@ async function renderizarTurmas(el){
     renderizarApp();
   }));
   document.getElementById('btn-nova-turma').addEventListener('click', () => abrirModalEditarTurma(null));
+}
+
+// ---------------------------------------------------------------
+// SALAS DE AULA (dimensões, área, capacidade e vínculo com turmas por turno)
+// Portaria SEEPA nº 166/2026: sala mínima de 20 m² (Infantil) / 25 m² (Fundamental e EJA);
+// distanciamento de 1,5 m² por estudante (Infantil) / 1,0 m² (Fundamental).
+// ---------------------------------------------------------------
+const SALA_M2_POR_ESTUDANTE = { infantil: 1.5, fundamental: 1.0 };
+const SALA_AREA_MINIMA = { infantil: 20, fundamental: 25 };
+function calcularSala(larguraCm, comprimentoCm, etapa){
+  const l = Number(larguraCm), c = Number(comprimentoCm);
+  if(!(l > 0) || !(c > 0)) return { area: 0, capacidade: 0 };
+  const area = Math.round((l * c) / 100) / 100;
+  return { area, capacidade: Math.floor(((l * c) / 10000) / (SALA_M2_POR_ESTUDANTE[etapa] || 1)) };
+}
+function metrosParaCm(v){ const n = parseFloat(String(v||'').replace(',', '.')); return isFinite(n) ? Math.round(n * 100) : 0; }
+function cmParaMetrosTexto(cm){ return (cm/100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function fmtM2(n){ return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+async function renderizarSalas(el){
+  const podeEditar = ['admin','secretaria'].includes(ESTADO.perfil.role);
+  el.innerHTML = `<div class="painel"><p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p></div>`;
+  const [rs, rv] = await Promise.all([
+    supabase.from('salas').select('*').order('nome'),
+    supabase.from('sala_turma').select('id, sala_id, turma_id, turno, ano_letivo'),
+  ]);
+  if(rs.error || rv.error){ el.innerHTML = `<div class="msg-erro">Erro ao carregar as salas: ${esc((rs.error||rv.error).message)}</div>`; return; }
+  const salas = rs.data || [], vinculos = rv.data || [];
+  const anos = Array.from(new Set(ESTADO.turmas.map(t => t.ano_letivo))).sort((a,b) => b-a);
+  if(!ESTADO.filtroAnoSala || !anos.includes(ESTADO.filtroAnoSala)) ESTADO.filtroAnoSala = anos.includes(anoLetivoAtual()) ? anoLetivoAtual() : (anos[0] || anoLetivoAtual());
+  const ano = ESTADO.filtroAnoSala;
+  const contagem = {};
+  ESTADO.alunos.forEach(a => { contagem[a.turma_id] = (contagem[a.turma_id]||0)+1; });
+  const turmasAno = ESTADO.turmas.filter(t => t.ano_letivo === ano);
+  const turmaPorId = Object.fromEntries(ESTADO.turmas.map(t => [t.id, t]));
+  const vincDoAno = vinculos.filter(v => v.ano_letivo === ano);
+  const turmasSemSala = turmasAno.filter(t => !vincDoAno.some(v => v.turma_id === t.id));
+
+  function celulaTurno(sala, turno){
+    const atual = vincDoAno.find(v => v.sala_id === sala.id && v.turno === turno);
+    const ocupadas = new Set(vincDoAno.map(v => v.turma_id));
+    const opcoes = turmasAno.filter(t => (t.turno||'').toUpperCase() === turno && (!ocupadas.has(t.id) || (atual && atual.turma_id === t.id)));
+    let info = '';
+    if(atual){
+      const qtd = contagem[atual.turma_id] || 0;
+      const cor = qtd > sala.capacidade ? '#B4432E' : qtd === sala.capacidade ? '#D98A1F' : 'var(--texto-suave)';
+      info = `<div style="font-size:12px;margin-top:3px;color:${cor};font-weight:600;" title="Estudantes na turma / capacidade da sala">${qtd}/${sala.capacidade} estudantes${qtd > sala.capacidade ? ' ⚠️ acima da capacidade da sala' : ''}</div>`;
+    }
+    if(!podeEditar){
+      return atual ? `<strong>${esc(turmaPorId[atual.turma_id]?.nome || '—')}</strong>${info}` : '<span style="color:var(--texto-suave);">—</span>';
+    }
+    return `<select data-sala="${sala.id}" data-turno="${turno}" style="min-width:130px;">
+      <option value="">— livre —</option>
+      ${opcoes.map(t => `<option value="${t.id}" ${atual && atual.turma_id === t.id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}
+    </select>${info}`;
+  }
+
+  const linhas = salas.map(s => {
+    const minimo = SALA_AREA_MINIMA[s.etapa];
+    const abaixo = Number(s.area_m2) < minimo;
+    return `<tr>
+      <td><strong>${esc(s.nome)}</strong><div style="font-size:11.5px;color:var(--texto-suave);">${s.etapa === 'infantil' ? 'Educação Infantil' : 'Ens. Fundamental / EJA'}</div></td>
+      <td style="white-space:nowrap;">${cmParaMetrosTexto(s.largura_cm)} × ${cmParaMetrosTexto(s.comprimento_cm)} m</td>
+      <td style="white-space:nowrap;">${fmtM2(s.area_m2)} m² ${abaixo ? `<span class="pill vermelho" title="A Portaria SEEPA 166/2026 exige no mínimo ${minimo} m² por sala">⚠️ &lt; ${minimo} m²</span>` : ''}</td>
+      <td><strong>${s.capacidade}</strong> <span style="font-size:11.5px;color:var(--texto-suave);">(${s.etapa === 'infantil' ? '1,5' : '1,0'} m²/estudante)</span></td>
+      <td>${celulaTurno(s, 'MANHÃ')}</td>
+      <td>${celulaTurno(s, 'TARDE')}</td>
+      ${podeEditar ? `<td class="col-acoes"><button class="btn-icone" data-editar-sala="${s.id}" title="Editar">✏️</button><button class="btn-icone perigo" data-excluir-sala="${s.id}" title="Excluir">🗑️</button></td>` : ''}
+    </tr>`;
+  }).join('');
+
+  const aviso = turmasSemSala.length
+    ? `<div class="painel" style="padding:12px 16px;margin-bottom:12px;font-size:13px;"><strong>Turmas de ${ano} sem sala:</strong> ${turmasSemSala.map(t => `${esc(t.nome)} (${esc((t.turno||'').toLowerCase())})`).join(' · ')}</div>`
+    : (turmasAno.length ? `<div class="painel" style="padding:12px 16px;margin-bottom:12px;font-size:13px;">✅ Todas as turmas de ${ano} têm sala.</div>` : '');
+
+  el.innerHTML = `
+    <div class="cabecalho-pagina">
+      <div><h2>Salas de aula</h2><p>${salas.length} sala(s) cadastrada(s) · vínculo com as turmas de ${ano}</p></div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <select id="filtro-ano-salas" style="width:auto;">${anos.map(a => `<option value="${a}" ${a===ano?'selected':''}>${a}</option>`).join('')}</select>
+        ${podeEditar ? '<button class="botao terracota pequeno" id="btn-nova-sala">+ Nova sala</button>' : ''}
+      </div>
+    </div>
+    <div id="msg-salas"></div>
+    ${aviso}
+    <div class="painel"><div style="overflow-x:auto;">
+      ${salas.length ? `<table><thead><tr><th>Sala</th><th>Largura × Comprimento (m)</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th>${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
+    </div></div>
+    <p style="font-size:12px;color:var(--texto-suave);margin-top:10px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`;
+
+  document.getElementById('filtro-ano-salas').addEventListener('change', (e) => { ESTADO.filtroAnoSala = Number(e.target.value); renderizarSalas(el); });
+  if(!podeEditar) return;
+  document.getElementById('btn-nova-sala').addEventListener('click', () => abrirModalSala(null, () => renderizarSalas(el)));
+  el.querySelectorAll('[data-editar-sala]').forEach(b => b.addEventListener('click', () => abrirModalSala(salas.find(s => s.id === b.dataset.editarSala), () => renderizarSalas(el))));
+  el.querySelectorAll('[data-excluir-sala]').forEach(b => b.addEventListener('click', async () => {
+    const s = salas.find(x => x.id === b.dataset.excluirSala);
+    if(!confirm(`Excluir a sala "${s.nome}"? Os vínculos dela com as turmas também serão removidos.`)) return;
+    const { error } = await supabase.from('salas').delete().eq('id', s.id);
+    if(error){ document.getElementById('msg-salas').innerHTML = `<div class="msg-erro">Erro ao excluir: ${esc(error.message)}</div>`; return; }
+    renderizarSalas(el);
+  }));
+  el.querySelectorAll('select[data-sala]').forEach(sel => sel.addEventListener('change', async () => {
+    const salaId = sel.dataset.sala, turno = sel.dataset.turno;
+    const atual = vincDoAno.find(v => v.sala_id === salaId && v.turno === turno);
+    sel.disabled = true;
+    let error = null;
+    if(atual){ ({ error } = await supabase.from('sala_turma').delete().eq('id', atual.id)); }
+    if(!error && sel.value){ ({ error } = await supabase.from('sala_turma').insert({ sala_id: salaId, turma_id: sel.value, turno })); }
+    if(error){ document.getElementById('msg-salas').innerHTML = `<div class="msg-erro">Não foi possível vincular: ${esc(error.message)}</div>`; sel.disabled = false; return; }
+    renderizarSalas(el);
+  }));
+}
+
+function abrirModalSala(sala, aoSalvar){
+  const editando = !!sala;
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  modal.innerHTML = `
+    <div class="modal" style="max-width:460px;max-height:92vh;overflow-y:auto;">
+      <div class="modal-topo"><h3>${editando ? 'Editar sala' : 'Nova sala'}</h3><button data-fechar>✕</button></div>
+      <div id="msg-sala"></div>
+      <form id="form-sala">
+        <div class="campo"><label>Nome / número da sala</label><input type="text" id="sala-nome" required maxlength="60" placeholder="Ex.: Sala 01" value="${esc(sala?.nome || '')}"></div>
+        <div class="campo"><label>Etapa</label>
+          <select id="sala-etapa"><option value="fundamental" ${sala?.etapa !== 'infantil' ? 'selected' : ''}>Ensino Fundamental / EJA (1,0 m² por estudante)</option><option value="infantil" ${sala?.etapa === 'infantil' ? 'selected' : ''}>Educação Infantil (1,5 m² por estudante)</option></select></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="campo"><label>Largura (m)</label><input type="text" id="sala-largura" required inputmode="decimal" placeholder="Ex.: 6,00" value="${sala ? String(sala.largura_cm/100).replace('.', ',') : ''}"></div>
+          <div class="campo"><label>Comprimento (m)</label><input type="text" id="sala-comprimento" required inputmode="decimal" placeholder="Ex.: 8,00" value="${sala ? String(sala.comprimento_cm/100).replace('.', ',') : ''}"></div>
+        </div>
+        <div class="painel" id="sala-previa" style="padding:10px 14px;margin-bottom:12px;font-size:13.5px;"></div>
+        <div class="campo"><label>Observações (opcional)</label><input type="text" id="sala-obs" maxlength="200" value="${esc(sala?.observacoes || '')}"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;"><button type="button" class="botao secundario" data-fechar>Cancelar</button><button type="submit" class="botao terracota">Salvar</button></div>
+      </form>
+    </div>`;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+  const previa = () => {
+    const etapa = modal.querySelector('#sala-etapa').value;
+    const r = calcularSala(metrosParaCm(modal.querySelector('#sala-largura').value), metrosParaCm(modal.querySelector('#sala-comprimento').value), etapa);
+    const minimo = SALA_AREA_MINIMA[etapa];
+    modal.querySelector('#sala-previa').innerHTML = r.area
+      ? `Área: <strong>${fmtM2(r.area)} m²</strong> · Capacidade: <strong>${r.capacidade} estudantes</strong>${r.area < minimo ? `<div style="color:#B4432E;font-size:12.5px;margin-top:4px;">⚠️ Abaixo do mínimo de ${minimo} m² da Portaria SEEPA 166/2026.</div>` : ''}`
+      : '<span style="color:var(--texto-suave);">Informe largura e comprimento (em metros) para calcular a área e a capacidade.</span>';
+  };
+  ['#sala-etapa', '#sala-largura', '#sala-comprimento'].forEach(s => modal.querySelector(s).addEventListener('input', previa));
+  previa();
+  modal.querySelector('#form-sala').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const dados = {
+      nome: modal.querySelector('#sala-nome').value.trim(),
+      etapa: modal.querySelector('#sala-etapa').value,
+      largura_cm: metrosParaCm(modal.querySelector('#sala-largura').value),
+      comprimento_cm: metrosParaCm(modal.querySelector('#sala-comprimento').value),
+      observacoes: modal.querySelector('#sala-obs').value.trim() || null,
+    };
+    if(dados.largura_cm < 100 || dados.largura_cm > 5000 || dados.comprimento_cm < 100 || dados.comprimento_cm > 5000){ modal.querySelector('#msg-sala').innerHTML = '<div class="msg-erro">Informe as medidas em metros, entre 1 e 50 (ex.: 6,50).</div>'; return; }
+    const { error } = editando ? await supabase.from('salas').update(dados).eq('id', sala.id) : await supabase.from('salas').insert(dados);
+    if(error){ modal.querySelector('#msg-sala').innerHTML = `<div class="msg-erro">${error.code === '23505' ? 'Já existe uma sala com esse nome.' : 'Erro ao salvar: ' + esc(error.message)}</div>`; return; }
+    fechar(); aoSalvar();
+  });
 }
 
 const DISCIPLINAS_TURMA = [
@@ -4456,7 +4620,7 @@ function calcularVagasRenovacao({ turmasOrigem, turmasDestino, alunos, renovados
   });
   turmasDestino.forEach(t => {
     const s = vagasSerieDe(t.nome); if(!q[s]) return;
-    q[s].turmas.push({ id: t.id, nome: t.nome, turno: t.turno, capacidade: capacidadeMaximaTurma(t.nome) || 0 });
+    q[s].turmas.push({ id: t.id, nome: t.nome, turno: t.turno, capacidade: capacidadeMaximaTurma(t.nome, t.ano_letivo) || 0 });
   });
   const linhas = VAGAS_SERIES.map(s => {
     const x = q[s];
@@ -9416,18 +9580,30 @@ function extrairSerie(nomeTurma){
   return (nomeTurma || '').replace(/\s+[A-Z]$/,'').trim();
 }
 
-// Capacidade máxima de estudantes por turma, conforme normativa do município do Paulista:
-// Grupo IV e Grupo V = 20; 1º ao 3º ano = 25; 4º e 5º ano = 30; 6º ao 9º ano = 35.
-function capacidadeMaximaTurma(nomeTurma){
+// Quantidade de estudantes por turma, conforme normativa do município do Paulista.
+// Até 2026: Grupo IV e V = 20; 1º ao 3º ano = 25; 4º e 5º ano = 30; 6º ao 9º ano = 35.
+// A partir de 2027 (Portaria SEEPA nº 166/2026, Quadro 1 — Resolução CME nº 1/2017):
+//   Grupo IV e V: 15 a 20 · 1º ao 3º: 15 a 25 · 4º e 5º: 20 a 30 · 6º e 7º: 20 a 35 · 8º e 9º: 20 a 40.
+function faixaQuantitativoTurma(nomeTurma, ano){
   const nomeNormalizado = (nomeTurma || '').replace(/°/g, 'º').toUpperCase();
-  if(/^GRUPO\s+(IV|V)\b/.test(nomeNormalizado)) return 20;
+  const novo = Number(ano) >= 2027;
+  if(/^GRUPO\s+(IV|V)\b/.test(nomeNormalizado)) return novo ? { min: 15, max: 20 } : { min: null, max: 20 };
   const m = nomeNormalizado.match(/^(\d+)º\s*ANO\b/);
   if(!m) return null;
   const serie = parseInt(m[1], 10);
-  if(serie >= 1 && serie <= 3) return 25;
-  if(serie === 4 || serie === 5) return 30;
-  if(serie >= 6 && serie <= 9) return 35;
+  if(serie >= 1 && serie <= 3) return { min: novo ? 15 : null, max: 25 };
+  if(serie === 4 || serie === 5) return { min: novo ? 20 : null, max: 30 };
+  if(serie === 6 || serie === 7) return { min: novo ? 20 : null, max: 35 };
+  if(serie === 8 || serie === 9) return { min: novo ? 20 : null, max: novo ? 40 : 35 };
   return null;
+}
+function capacidadeMaximaTurma(nomeTurma, ano){
+  const f = faixaQuantitativoTurma(nomeTurma, ano);
+  return f ? f.max : null;
+}
+function quantidadeMinimaTurma(nomeTurma, ano){
+  const f = faixaQuantitativoTurma(nomeTurma, ano);
+  return f ? f.min : null;
 }
 
 // Pra qual série o estudante vai no ano seguinte (Renovação de Matrícula). Mantém a mesma letra
