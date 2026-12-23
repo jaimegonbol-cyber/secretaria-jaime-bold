@@ -534,6 +534,13 @@ async function iniciar(){
     renderizarSemAcesso();
     return;
   }
+  // Administração e secretaria: verificação em duas etapas obrigatória. Sem autenticador cadastrado, cadastra agora.
+  if(mfaObrigatoria() && !ESTADO.mfaAdiada){
+    try{
+      const { data: nivel } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if(nivel && nivel.currentLevel !== 'aal2'){ renderizarCadastroMFAObrigatorio(); return; }
+    }catch(_e){ /* sem MFA disponível: segue o fluxo normal */ }
+  }
   await carregarDadosBase();
   renderizarApp();
 }
@@ -569,6 +576,54 @@ function renderizarDesafioMFA(){
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: fator.id, code: document.getElementById('mfa-codigo').value.trim() });
     if(error){ msg.innerHTML = `<div class="msg-erro">Código inválido ou expirado. Confira o relógio do celular e tente de novo.</div>`; btn.disabled = false; btn.textContent = 'Confirmar'; document.getElementById('mfa-codigo').value = ''; document.getElementById('mfa-codigo').focus(); return; }
     await iniciar();
+  });
+}
+
+const PAPEIS_MFA_OBRIGATORIA = ['admin', 'secretaria'];
+function mfaObrigatoria(){ return !!(ESTADO.perfil && PAPEIS_MFA_OBRIGATORIA.includes(ESTADO.perfil.role)); }
+
+function renderizarCadastroMFAObrigatorio(){
+  raiz.innerHTML = `
+  <div class="tela-auth">
+    <div class="cartao-auth" style="max-width:440px;">
+      <div class="selo"></div>
+      <h1>Proteja sua conta</h1>
+      <p class="sub">Para administração e secretaria, o sistema agora exige a verificação em duas etapas. Você vai precisar de um aplicativo autenticador no celular (Google Authenticator, Microsoft Authenticator, Authy…).</p>
+      <div id="mfa-obr-corpo"><button class="botao terracota" id="mfa-obr-iniciar" style="width:100%;">Começar</button></div>
+      <div id="mfa-obr-msg" style="margin-top:8px;"></div>
+      <p style="margin-top:14px;text-align:center;"><button type="button" id="mfa-obr-sair" style="background:none;border:none;color:var(--terracota);font-size:12.5px;font-weight:600;cursor:pointer;">Sair</button></p>
+    </div>
+  </div>`;
+  document.getElementById('mfa-obr-sair').addEventListener('click', () => supabase.auth.signOut({ scope: 'local' }));
+  const corpo = document.getElementById('mfa-obr-corpo');
+  const msg = document.getElementById('mfa-obr-msg');
+  document.getElementById('mfa-obr-iniciar').addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
+    msg.innerHTML = '';
+    // remove tentativas antigas não concluídas
+    const { data: todos } = await supabase.auth.mfa.listFactors();
+    for(const f of (todos?.all || [])){ if(f.status !== 'verified'){ await supabase.auth.mfa.unenroll({ factorId: f.id }); } }
+    const { data, error: e1 } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Autenticador ' + new Date().toISOString().slice(0,10) });
+    if(e1){
+      // Se o autenticador estiver desligado no Supabase, não trava o acesso: avisa e deixa seguir.
+      msg.innerHTML = `<div class="msg-erro">Não foi possível iniciar a verificação: ${esc(e1.message)}. Avise o administrador do sistema.</div><button class="botao secundario" id="mfa-obr-adiar" style="width:100%;margin-top:8px;">Continuar por enquanto</button>`;
+      document.getElementById('mfa-obr-adiar').addEventListener('click', () => { ESTADO.mfaAdiada = true; iniciar(); });
+      return;
+    }
+    corpo.innerHTML = `
+      <ol style="font-size:13px;padding-left:18px;margin:0 0 10px;"><li>No aplicativo autenticador, escolha adicionar conta e leia o QR code abaixo.</li><li>Digite o código de 6 dígitos que o aplicativo mostrar.</li></ol>
+      <div style="text-align:center;"><img src="${data.totp.qr_code}" alt="QR code" style="width:180px;height:180px;background:#fff;padding:6px;border:1px solid var(--borda);" /></div>
+      <p style="font-size:12px;margin:8px 0;word-break:break-all;">Se não conseguir ler o QR, digite esta chave: <b>${esc(data.totp.secret)}</b></p>
+      <form id="form-mfa-obr"><div class="campo"><label>Código de 6 dígitos</label><input type="text" id="mfa-obr-codigo" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" style="font-size:22px;letter-spacing:6px;text-align:center;" /></div>
+      <button class="botao terracota" type="submit" id="btn-mfa-obr" style="width:100%;">Confirmar e entrar</button></form>`;
+    document.getElementById('mfa-obr-codigo').focus();
+    document.getElementById('form-mfa-obr').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btn-mfa-obr'); btn.disabled = true; btn.textContent = 'Verificando…';
+      const { error: e2 } = await supabase.auth.mfa.challengeAndVerify({ factorId: data.id, code: document.getElementById('mfa-obr-codigo').value.trim() });
+      if(e2){ msg.innerHTML = `<div class="msg-erro">Código inválido ou expirado. Confira o relógio do celular e tente de novo.</div>`; btn.disabled = false; btn.textContent = 'Confirmar e entrar'; document.getElementById('mfa-obr-codigo').value = ''; return; }
+      await iniciar();
+    });
   });
 }
 
@@ -947,6 +1002,12 @@ async function abrirModalMFA(){
     const { data: fs, error } = await supabase.auth.mfa.listFactors();
     if(error){ corpo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
     const ativo = (fs.totp || [])[0]; // só lista fatores já verificados
+    if(ativo && mfaObrigatoria()){
+      corpo.innerHTML = `
+        <div class="msg-ok">Ativada. Ao entrar, o sistema pede o código do aplicativo autenticador.</div>
+        <p style="font-size:12.5px;color:var(--texto-suave);">Para administração e secretaria a verificação é obrigatória. Se perder o celular, peça a outro administrador para remover a verificação em Usuários; no próximo login você cadastra de novo.</p>`;
+      return;
+    }
     if(ativo){
       corpo.innerHTML = `
         <div class="msg-ok">Ativada. Ao entrar, o sistema pede o código do aplicativo autenticador.</div>
