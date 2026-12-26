@@ -2534,8 +2534,9 @@ function renderizarAlunos(el){
   }));
   el.querySelectorAll('[data-excluir-aluno]').forEach(b => b.addEventListener('click', async () => {
     if(!confirm('Excluir este estudante? Isso também remove os vínculos com responsáveis.')) return;
-    const { error } = await supabase.from('alunos').delete().eq('id', b.dataset.excluirAluno);
+    const { data: apagadoAluno, error } = await supabase.from('alunos').delete().eq('id', b.dataset.excluirAluno).select('id');
     if(error){ alert('Erro ao excluir: ' + error.message); return; }
+    if(!apagadoAluno || !apagadoAluno.length){ alert('Não foi possível excluir: o banco não permitiu (sem permissão). Avise o administrador.'); return; }
     await carregarDadosBase();
     renderizarApp();
   }));
@@ -3547,6 +3548,13 @@ async function imprimirAutorizacoes(a){
   janela.document.close();
   janela.focus();
 }
+// Seletor de ano (escolher na lista em vez de digitar): do ano atual -4 até +3, sempre incluindo o valor atual.
+function seletorAnoHTML(id, valor, estilo){
+  const atual = new Date().getFullYear(); const v = Number(valor) || atual;
+  const anos = new Set(); for(let a = atual - 4; a <= atual + 3; a++) anos.add(a); anos.add(v);
+  return `<select id="${id}" ${estilo ? `style="${estilo}"` : ''}>${[...anos].sort((a, b) => b - a).map(a => `<option value="${a}" ${a === v ? 'selected' : ''}>${a}</option>`).join('')}</select>`;
+}
+
 // Lista em uma página: professores por turma (com disciplinas nos anos finais) e total por segmento.
 async function imprimirListaProfessores(ano, btn){
   const rotulo = btn ? btn.textContent : ''; if(btn){ btn.disabled = true; btn.textContent = 'Gerando…'; }
@@ -4325,7 +4333,7 @@ function abrirModalEditarTurma(turma){
             <option value="NOITE" ${editando && turma.turno==='NOITE'?'selected':''}>Noite</option>
           </select>
         </div>
-        <div class="campo"><label>Ano letivo</label><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="turma-ano" value="${editando ? turma.ano_letivo : (ESTADO.filtroAnoTurma || new Date().getFullYear())}" /></div>
+        <div class="campo"><label>Ano letivo</label>${seletorAnoHTML('turma-ano', editando ? turma.ano_letivo : (ESTADO.filtroAnoTurma || new Date().getFullYear()))}</div>
         <button class="botao terracota" type="submit" id="btn-salvar-turma">${editando ? 'Salvar alterações' : 'Criar turma'}</button>
       </form>
       ${editando ? `
@@ -4686,8 +4694,234 @@ function imprimirFichaFuncional(f){
   janela.focus();
 }
 
+// ---------------------------------------------------------------
+// ARQUIVO INATIVO: ferramenta de duplicados (cadastro duplo). Mantém o registro mais completo, aproveita os dados dos outros e remove o resto.
+const CAMPOS_COMPLETUDE_AM = ['pasta', 'numero', 'data_nascimento', 'nome_mae', 'nome_pai', 'naturalidade', 'ultima_turma', 'rg', 'cpf', 'motivo', 'observacoes'];
+const normNomeAM = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const preenchidoAM = (r, c) => r[c] !== null && r[c] !== undefined && String(r[c]).trim() !== '';
+async function carregarGruposDuplicadosAM(){
+  const campos = 'id,nome,numero,pasta,data_nascimento,observacoes,created_at,nome_mae,nome_pai,naturalidade,uf_naturalidade,ultima_turma,rg,cpf,motivo';
+  let todos = [];
+  for(let de = 0; ; de += 1000){
+    const { data, error } = await supabase.from('arquivo_morto').select(campos).order('id').range(de, de + 999);
+    if(error) throw error;
+    todos = todos.concat(data || []);
+    if(!data || data.length < 1000) break;
+  }
+  const comHist = new Set();
+  const [h1, h2] = await Promise.all([
+    supabase.from('historico_escolar_anual').select('arquivo_morto_id').not('arquivo_morto_id', 'is', null).range(0, 4999),
+    supabase.from('historico_escolar_anexos').select('arquivo_morto_id').not('arquivo_morto_id', 'is', null).range(0, 4999)]);
+  [...(h1.data || []), ...(h2.data || [])].forEach(x => comHist.add(x.arquivo_morto_id));
+  const mapa = {};
+  todos.forEach(r => { (mapa[normNomeAM(r.nome)] = mapa[normNomeAM(r.nome)] || []).push(r); });
+  const nomeAtivos = new Set((ESTADO.alunos || []).map(a => normNomeAM(a.nome)));
+  const { data: distintos } = await supabase.from('arquivo_morto_distintos').select('chave').range(0, 4999);
+  const jaDistintos = new Set((distintos || []).map(d => d.chave));
+  return Object.keys(mapa).filter(k => k && mapa[k].length > 1 && !jaDistintos.has(k)).map(k => {
+    const regs = mapa[k].map(r => ({ ...r, _pontos: CAMPOS_COMPLETUDE_AM.filter(c => preenchidoAM(r, c)).length + (comHist.has(r.id) ? 3 : 0), _hist: comHist.has(r.id) }));
+    regs.sort((a, b) => b._pontos - a._pontos || String(a.created_at).localeCompare(String(b.created_at)));
+    let duvida = false;
+    const mesmaPessoa = (a, b) => (a.data_nascimento && a.data_nascimento === b.data_nascimento) || (preenchidoAM(a, 'nome_mae') && normNomeAM(a.nome_mae) === normNomeAM(b.nome_mae)) || (a.pasta && a.numero != null && a.pasta === b.pasta && a.numero === b.numero);
+    for(let i = 0; i < regs.length; i++) for(let j = i + 1; j < regs.length; j++){
+      const a = regs[i], b = regs[j];
+      if(a.data_nascimento && b.data_nascimento && a.data_nascimento !== b.data_nascimento) duvida = true;
+      if(preenchidoAM(a, 'nome_mae') && preenchidoAM(b, 'nome_mae') && normNomeAM(a.nome_mae) !== normNomeAM(b.nome_mae)) duvida = true;
+    }
+    const comprovado = !duvida && regs.every(r => regs.some(o => o !== r && mesmaPessoa(r, o)));
+    return { chave: k, nome: regs[0].nome, regs, manter: regs[0].id, duvida, tipo: duvida ? 'duvida' : (comprovado ? 'provavel' : 'confirmar'), tambemAtivo: nomeAtivos.has(k) };
+  }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+async function unificarGrupoAM(grupo){
+  const manter = grupo.regs.find(r => r.id === grupo.manter); const outros = grupo.regs.filter(r => r.id !== grupo.manter);
+  const upd = {};
+  ['data_nascimento', 'nome_mae', 'nome_pai', 'naturalidade', 'uf_naturalidade', 'ultima_turma', 'rg', 'cpf', 'motivo'].forEach(c => {
+    if(!preenchidoAM(manter, c)){ const o = outros.find(x => preenchidoAM(x, c)); if(o) upd[c] = o[c]; }
+  });
+  if(!preenchidoAM(manter, 'pasta') && !preenchidoAM(manter, 'numero')){ const o = outros.find(x => preenchidoAM(x, 'pasta') || preenchidoAM(x, 'numero')); if(o){ upd.pasta = o.pasta; upd.numero = o.numero; } }
+  const obsExtra = outros.map(o => (o.observacoes || '').trim()).filter(t => t && !(manter.observacoes || '').includes(t));
+  // Guarda a localização das pastas físicas dos registros removidos, para não perder onde o documento está.
+  outros.forEach(o => { if(o.pasta && (o.pasta !== manter.pasta || o.numero !== manter.numero)) obsExtra.push(`Também constava em: ${o.pasta}${o.numero != null ? ' nº ' + o.numero : ''}`); });
+  if(obsExtra.length) upd.observacoes = [(manter.observacoes || '').trim(), ...obsExtra].filter(Boolean).join(' | ');
+  if(Object.keys(upd).length){
+    const { error } = await supabase.from('arquivo_morto').update(upd).eq('id', manter.id);
+    if(error) throw error;
+  }
+  const ids = outros.map(o => o.id);
+  // Históricos e anexos do registro que será removido passam para o que fica (se já houver o mesmo ano, o repetido some junto).
+  for(const id of ids){
+    const { data: anos } = await supabase.from('historico_escolar_anual').select('id').eq('arquivo_morto_id', id);
+    for(const a of (anos || [])) await supabase.from('historico_escolar_anual').update({ arquivo_morto_id: manter.id }).eq('id', a.id);
+    await supabase.from('historico_escolar_anexos').update({ arquivo_morto_id: manter.id }).eq('arquivo_morto_id', id);
+  }
+  const { data: apagados, error } = await supabase.from('arquivo_morto').delete().in('id', ids).select('id');
+  if(error) throw error;
+  if((apagados || []).length !== ids.length) throw new Error('O banco não permitiu apagar todos os registros repetidos (sem permissão). Avise o administrador.');
+  return ids.length;
+}
+function imprimirListaConferenciaAM(grupos){
+  const janela = window.open('', '_blank');
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  const linhas = grupos.map(g => `<tr class="gr"><td colspan="4"><b>${esc(g.nome)}</b></td><td class="ck">☐ mesma pessoa &nbsp; ☐ pessoas diferentes</td></tr>` +
+    g.regs.map(r => `<tr><td></td><td>${esc(r.pasta || '—')}</td><td>nº ${r.numero ?? '—'}</td><td>${r._hist ? 'tem histórico' : ''}</td><td class="ob">Obs.:</td></tr>`).join('')).join('');
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Conferência de pastas</title><style>
+    @page{ size:A4 portrait; margin:10mm; } body{ margin:0; font-family:Arial,Helvetica,sans-serif; font-size:11px; color:#000; }
+    h1{ font-size:15px; margin:0 0 2px; } p{ margin:0 0 8px; font-size:11px; } table{ width:100%; border-collapse:collapse; }
+    td{ padding:2px 5px; border-bottom:1px solid #ccc; } tr.gr td{ background:#eee; border-top:1px solid #000; padding-top:4px; } td.ck{ text-align:right; white-space:nowrap; } td.ob{ width:35%; color:#888; }
+    tr{ break-inside:avoid; }
+  </style></head><body>
+    <h1>Escola Municipal Jaime Gonçalves Bold — Conferência de nomes repetidos no Arquivo Inativo</h1>
+    <p>Procure cada ficha na pasta indicada e marque se é a <b>mesma pessoa</b> (pelo nascimento e pelos pais) ou <b>pessoas diferentes</b>. Emitido em ${esc(formatarDataBR(hojeISO()))} · ${grupos.length} nomes.</p>
+    <table>${linhas}</table>
+    <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`);
+  janela.document.close(); janela.focus();
+}
+
+async function renderizarDuplicadosArquivoMorto(el){
+  const voltar = () => { ESTADO.arquivoMortoTela = null; renderizarArquivoMorto(el); };
+  el.innerHTML = `<div class="cabecalho-pagina"><div><h2>Duplicados no Arquivo Inativo</h2><p>Procurando nomes repetidos…</p></div><button class="botao secundario pequeno" id="dup-voltar" style="width:auto;">← Voltar</button></div><p style="padding:16px;color:var(--texto-suave);">Carregando…</p>`;
+  document.getElementById('dup-voltar').onclick = voltar;
+  let grupos;
+  try{ grupos = await carregarGruposDuplicadosAM(); }catch(err){ el.innerHTML += `<div class="msg-erro">${esc(err.message || String(err))}</div>`; return; }
+  const filtro = ESTADO.dupAMFiltro || 'provavel';
+  const lista = grupos.filter(g => g.tipo === filtro);
+  const nProv = grupos.filter(g => g.tipo === 'provavel').length, nConf = grupos.filter(g => g.tipo === 'confirmar').length, nDuv = grupos.filter(g => g.tipo === 'duvida').length;
+  const sobram = lista.reduce((t, g) => t + g.regs.length - 1, 0);
+  const pag = Math.min(ESTADO.dupAMPag || 0, Math.max(0, Math.ceil(lista.length / 20) - 1)); const pagina = lista.slice(pag * 20, pag * 20 + 20);
+  const cartao = (g) => `<div class="painel" style="margin-bottom:12px;" data-grupo="${esc(g.chave)}">
+    <div class="barra" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;">
+      <b>${esc(g.nome)}</b> <span class="pill laranja">${g.regs.length} registros</span>
+      ${g.tambemAtivo ? '<span class="pill azul" title="Há estudante com este nome no cadastro ativo">também no cadastro ativo</span>' : ''}
+      ${g.tipo === 'duvida' ? '<span class="pill vermelho">datas ou mães diferentes: provavelmente são pessoas diferentes</span>' : ''}
+      ${g.tipo === 'confirmar' ? '<span class="pill laranja">sem dados para confirmar: confira nas pastas</span>' : ''}
+    </div>
+    <div style="padding:0 14px 12px;overflow-x:auto;"><table><thead><tr><th>Manter</th><th>Pasta/nº</th><th>Nascimento</th><th>Mãe</th><th>Motivo</th><th>Última turma</th><th>Dados</th></tr></thead><tbody>
+    ${g.regs.map(r => `<tr><td><input type="radio" name="m-${esc(g.chave)}" value="${r.id}" ${r.id === g.manter ? 'checked' : ''} /></td><td>${esc(r.pasta || '—')} ${r.numero ?? ''}</td><td>${r.data_nascimento ? fmtData(r.data_nascimento) : '—'}</td><td>${esc(r.nome_mae || '—')}</td><td>${esc(r.motivo || '—')}</td><td>${esc(r.ultima_turma || '—')}</td><td>${r._pontos} campos${r._hist ? ' · <b>tem histórico</b>' : ''}</td></tr>`).join('')}
+    </tbody></table>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="botao terracota pequeno" data-unificar="${esc(g.chave)}" style="width:auto;">Unificar: manter o marcado e remover ${g.regs.length - 1} repetido(s)</button>
+    <button class="botao secundario pequeno" data-distintos="${esc(g.chave)}" style="width:auto;" title="São pessoas diferentes: este nome sai da lista de duplicados">São pessoas diferentes</button></div></div></div>`;
+  el.innerHTML = `
+    <div class="cabecalho-pagina"><div><h2>Duplicados no Arquivo Inativo</h2><p>${grupos.length} nome(s) repetido(s). O sistema sugere manter o registro mais completo e aproveita os dados que faltam dos outros.</p></div><button class="botao secundario pequeno" id="dup-voltar" style="width:auto;">← Voltar</button></div>
+    <div class="subtabs" style="margin-bottom:10px;">
+      <button class="aba-cadastro ${filtro === 'provavel' ? 'ativa' : ''}" data-dup-filtro="provavel">Duplicados comprovados (${nProv})</button>
+      <button class="aba-cadastro ${filtro === 'confirmar' ? 'ativa' : ''}" data-dup-filtro="confirmar">Conferir nas pastas (${nConf})</button>
+      <button class="aba-cadastro ${filtro === 'duvida' ? 'ativa' : ''}" data-dup-filtro="duvida">Provavelmente diferentes (${nDuv})</button>
+    </div>
+    <div id="dup-msg"></div>
+    ${filtro === 'provavel' && lista.length ? `<div class="painel" style="padding:12px 14px;margin-bottom:12px;"><button class="botao terracota pequeno" id="dup-todos" style="width:auto;">Unificar TODOS os ${lista.length} prováveis duplicados (remove ${sobram} registros)</button><p style="font-size:12px;color:var(--texto-suave);margin:6px 0 0;">"Comprovado" = mesmo nascimento, mesma mãe ou mesma pasta e número. Em cada nome fica o registro marcado como "Manter". Se o removido estava em outra pasta, essa localização é anotada nas observações do que fica.</p></div>` : ''}
+    ${filtro === 'confirmar' && lista.length ? `<div style="margin-bottom:10px;"><button class="botao secundario pequeno" id="dup-imprimir" style="width:auto;">🖨️ Imprimir lista para conferir nas pastas (${lista.length} nomes)</button></div>` : ''}
+    ${filtro === 'confirmar' ? `<div class="painel" style="padding:12px 14px;margin-bottom:12px;font-size:13px;">Estes nomes aparecem em <b>pastas diferentes</b> e não têm nascimento nem nome da mãe cadastrados. Pode ser a mesma pessoa em duas pastas, ou duas pessoas com o mesmo nome (como "Ana Maria da Silva"). <b>Confira na pasta física</b> antes de unificar. Não há opção de unificar tudo de uma vez nesta lista.</div>` : ''}
+    ${pagina.map(cartao).join('') || '<div class="painel"><p style="padding:16px;color:var(--texto-suave);">Nenhum duplicado nesta lista. 🎉</p></div>'}
+    ${lista.length > 20 ? `<div style="display:flex;gap:8px;justify-content:center;align-items:center;margin:10px 0;"><button class="botao secundario pequeno" id="dup-ant" style="width:auto;" ${pag === 0 ? 'disabled' : ''}>← Anterior</button><span style="font-size:13px;">Página ${pag + 1} de ${Math.ceil(lista.length / 20)}</span><button class="botao secundario pequeno" id="dup-prox" style="width:auto;" ${(pag + 1) * 20 >= lista.length ? 'disabled' : ''}>Próxima →</button></div>` : ''}`;
+  document.getElementById('dup-voltar').onclick = voltar;
+  el.querySelectorAll('[data-dup-filtro]').forEach(b => b.onclick = () => { ESTADO.dupAMFiltro = b.dataset.dupFiltro; ESTADO.dupAMPag = 0; renderizarDuplicadosArquivoMorto(el); });
+  document.getElementById('dup-ant')?.addEventListener('click', () => { ESTADO.dupAMPag = pag - 1; renderizarDuplicadosArquivoMorto(el); });
+  document.getElementById('dup-prox')?.addEventListener('click', () => { ESTADO.dupAMPag = pag + 1; renderizarDuplicadosArquivoMorto(el); });
+  const msg = document.getElementById('dup-msg');
+  el.querySelectorAll('input[type=radio]').forEach(r => r.addEventListener('change', () => { const g = grupos.find(x => x.chave === r.name.slice(2)); if(g) g.manter = r.value; }));
+  el.querySelectorAll('[data-unificar]').forEach(b => b.addEventListener('click', async () => {
+    const g = grupos.find(x => x.chave === b.dataset.unificar);
+    if(!confirm(`Manter o registro marcado de "${g.nome}" e remover ${g.regs.length - 1} repetido(s)? Não dá para desfazer.`)) return;
+    b.disabled = true; b.textContent = 'Unificando…';
+    try{ await unificarGrupoAM(g); renderizarDuplicadosArquivoMorto(el); }
+    catch(err){ msg.innerHTML = `<div class="msg-erro">${esc(err.message || String(err))}</div>`; b.disabled = false; b.textContent = 'Tentar de novo'; }
+  }));
+  el.querySelectorAll('[data-distintos]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const { error } = await supabase.from('arquivo_morto_distintos').insert({ chave: b.dataset.distintos });
+    if(error && !/duplicate/i.test(error.message)){ msg.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; b.disabled = false; return; }
+    renderizarDuplicadosArquivoMorto(el);
+  }));
+  document.getElementById('dup-imprimir')?.addEventListener('click', () => imprimirListaConferenciaAM(lista));
+  document.getElementById('dup-todos')?.addEventListener('click', async (e) => {
+    if(!confirm(`Unificar ${lista.length} nomes e remover ${sobram} registros repetidos?\n\nEm cada nome fica o registro marcado como "Manter". Não dá para desfazer. Recomendo baixar a Cópia de segurança antes (Usuários).`)) return;
+    const btn = e.currentTarget; btn.disabled = true; let feitos = 0, removidos = 0, erros = 0, ultimoErro = '';
+    for(const g of lista){
+      btn.textContent = `Unificando… ${feitos}/${lista.length}`;
+      try{ removidos += await unificarGrupoAM(g); }catch(err){ erros++; ultimoErro = err.message || String(err); }
+      feitos++;
+    }
+    msg.innerHTML = `<div class="${erros ? 'msg-erro' : 'msg-ok'}">${removidos} registro(s) repetido(s) removido(s).${erros ? ` ${erros} grupo(s) deram erro (${esc(ultimoErro)}).` : ''}</div>`;
+    ESTADO.dupAMPag = 0;
+    setTimeout(() => renderizarDuplicadosArquivoMorto(el), 1200);
+  });
+}
+
+
+// ---------------------------------------------------------------
+// ARQUIVO INATIVO: revisão de pastas (fichas com letra, número ou pasta com problema) e correção na hora
+const letraInicialAM = (nome) => { const t = normNomeAM(nome).replace(/[^a-z]/g, ''); return t ? t.charAt(0).toUpperCase() : ''; };
+async function renderizarRevisaoPastasAM(el){
+  const voltar = () => { ESTADO.arquivoMortoTela = null; renderizarArquivoMorto(el); };
+  el.innerHTML = `<div class="cabecalho-pagina"><div><h2>Revisão de pastas</h2><p>Procurando fichas com problema…</p></div><button class="botao secundario pequeno" id="rev-voltar" style="width:auto;">← Voltar</button></div><p style="padding:16px;color:var(--texto-suave);">Carregando…</p>`;
+  document.getElementById('rev-voltar').onclick = voltar;
+  let todos = [];
+  try{
+    for(let de = 0; ; de += 1000){
+      const { data, error } = await supabase.from('arquivo_morto').select('id,nome,numero,pasta').order('id').range(de, de + 999);
+      if(error) throw error; todos = todos.concat(data || []); if(!data || data.length < 1000) break;
+    }
+  }catch(err){ el.innerHTML += `<div class="msg-erro">${esc(err.message || String(err))}</div>`; return; }
+  const porLetraNum = {};
+  todos.forEach(r => { const l = (r.pasta || '').charAt(0).toUpperCase(); if(r.numero != null){ const k = l + '|' + r.numero; (porLetraNum[k] = porLetraNum[k] || []).push(r); } });
+  const problemas = [];
+  todos.forEach(r => {
+    const motivos = [];
+    const padrao = /^[A-Z] - PASTA \d+$/.test(r.pasta || '');
+    if(!padrao) motivos.push(/SEM PASTA/i.test(r.pasta || '') ? 'está em "SEM PASTA"' : 'pasta fora do padrão');
+    if(r.numero == null) motivos.push('sem número');
+    const l = (r.pasta || '').charAt(0).toUpperCase();
+    if(padrao && letraInicialAM(r.nome) && letraInicialAM(r.nome) !== l) motivos.push(`nome começa com ${letraInicialAM(r.nome)}, mas a pasta é da letra ${l}`);
+    if(r.numero != null && (porLetraNum[l + '|' + r.numero] || []).length > 1){
+      const outros = porLetraNum[l + '|' + r.numero].filter(x => x.id !== r.id).map(x => x.nome);
+      motivos.push(`nº ${r.numero} repetido (${outros.map(esc).join(', ')})`);
+    }
+    if(motivos.length) problemas.push({ r, motivos });
+  });
+  problemas.sort((a, b) => a.r.nome.localeCompare(b.r.nome, 'pt-BR'));
+  const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const linha = ({ r, motivos }) => {
+    const m = /^([A-Z]) - PASTA (\d+)$/.exec(r.pasta || '');
+    return `<div class="painel" style="margin-bottom:10px;" data-rev="${r.id}"><div style="padding:10px 14px;">
+      <div style="margin-bottom:6px;"><b>${esc(r.nome)}</b> ${motivos.map(t => `<span class="pill laranja" style="margin-left:4px;">${t}</span>`).join('')}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+        <div class="campo" style="margin:0;flex:1 1 220px;"><label>Nome</label><input type="text" data-f="nome" value="${esc(r.nome)}" /></div>
+        <div class="campo" style="margin:0;width:80px;"><label>Letra</label><select data-f="letra"><option value="">—</option>${letras.map(x => `<option ${m && m[1] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+        <div class="campo" style="margin:0;width:90px;"><label>Pasta nº</label><input type="number" min="1" data-f="pasta" value="${m ? m[2] : ''}" /></div>
+        <div class="campo" style="margin:0;width:100px;"><label>Registro nº</label><input type="number" min="1" data-f="numero" value="${r.numero ?? ''}" /></div>
+        <button class="botao secundario pequeno" data-sugerir="${r.id}" style="width:auto;" title="Preenche com o próximo número livre da letra do nome">Sugerir número livre</button>
+        <button class="botao terracota pequeno" data-salvar-rev="${r.id}" style="width:auto;">Salvar</button>
+      </div><div class="rev-msg" style="margin-top:6px;"></div></div></div>`;
+  };
+  el.innerHTML = `
+    <div class="cabecalho-pagina"><div><h2>Revisão de pastas</h2><p>${problemas.length ? `${problemas.length} ficha(s) com problema de pasta, letra ou número` : 'Nenhum problema encontrado. 🎉'}. Corrija e toque em Salvar.</p></div><button class="botao secundario pequeno" id="rev-voltar" style="width:auto;">← Voltar</button></div>
+    ${problemas.map(linha).join('')}`;
+  document.getElementById('rev-voltar').onclick = voltar;
+  el.querySelectorAll('[data-sugerir]').forEach(b => b.addEventListener('click', async () => {
+    const card = b.closest('[data-rev]'); const nome = card.querySelector('[data-f=nome]').value;
+    const sug = await proximoRegistroArquivoMorto(nome); const mm = /^([A-Z]) - PASTA (\d+)$/.exec(sug.pasta || '');
+    if(!mm){ card.querySelector('.rev-msg').innerHTML = '<div class="msg-erro">Não foi possível sugerir: confira o nome.</div>'; return; }
+    card.querySelector('[data-f=letra]').value = mm[1]; card.querySelector('[data-f=pasta]').value = mm[2]; card.querySelector('[data-f=numero]').value = sug.numero;
+  }));
+  el.querySelectorAll('[data-salvar-rev]').forEach(b => b.addEventListener('click', async () => {
+    const card = b.closest('[data-rev]'); const msg = card.querySelector('.rev-msg');
+    const nome = card.querySelector('[data-f=nome]').value.trim().replace(/\s+/g, ' ');
+    const letra = card.querySelector('[data-f=letra]').value; const pastaN = parseInt(card.querySelector('[data-f=pasta]').value, 10); const numero = parseInt(card.querySelector('[data-f=numero]').value, 10);
+    if(!nome || !letra || !pastaN || !numero){ msg.innerHTML = '<div class="msg-erro">Preencha nome, letra, pasta e número.</div>'; return; }
+    const pasta = `${letra} - PASTA ${pastaN}`;
+    const conflito = await buscarConflitoNumeroAM(pasta, numero, b.dataset.salvarRev);
+    if(conflito){ msg.innerHTML = `<div class="msg-erro">O nº ${numero} da letra ${letra} já pertence a <b>${esc(conflito.nome)}</b> (${esc(conflito.pasta)}). Use "Sugerir número livre" ou corrija o outro registro primeiro.</div>`; return; }
+    b.disabled = true; b.textContent = 'Salvando…';
+    const { data, error } = await supabase.from('arquivo_morto').update({ nome, pasta, numero }).eq('id', b.dataset.salvarRev).select('id');
+    if(error || !data || !data.length){ msg.innerHTML = `<div class="msg-erro">${esc(error ? error.message : 'O banco não permitiu salvar (sem permissão).')}</div>`; b.disabled = false; b.textContent = 'Salvar'; return; }
+    renderizarRevisaoPastasAM(el);
+  }));
+}
+
 async function renderizarArquivoMorto(el){
   if(ESTADO.arquivoMortoTela === 'novo'){ renderizarNovoArquivoInativo(el); return; }
+  if(ESTADO.arquivoMortoTela === 'duplicados'){ renderizarDuplicadosArquivoMorto(el); return; }
+  if(ESTADO.arquivoMortoTela === 'revisao'){ renderizarRevisaoPastasAM(el); return; }
   if(ESTADO.arquivoMortoAba === 'funcionarios' && ESTADO.arquivoMortoTela !== 'novo'){ renderizarArquivoInativoFuncionarios(el); return; }
   el.innerHTML = `<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p>`;
   const { count: totalRegistros } = await supabase.from('arquivo_morto').select('id', { count:'exact', head:true });
@@ -4701,7 +4935,7 @@ async function renderizarArquivoMorto(el){
     ${htmlAbasArquivoInativo('estudantes')}
     <div class="cabecalho-pagina">
       <div><h2>Arquivo Inativo</h2><p>${totalRegistros ?? 0} registro(s) — índice de ex-estudantes e a pasta física onde está o histórico</p></div>
-      <button class="botao terracota pequeno" id="btn-novo-arquivo-morto">+ Adicionar ao arquivo</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="botao secundario pequeno" id="btn-revisao-am" style="width:auto;">🔧 Revisão de pastas</button><button class="botao secundario pequeno" id="btn-duplicados-am" style="width:auto;">🧹 Duplicados</button><button class="botao terracota pequeno" id="btn-novo-arquivo-morto">+ Adicionar ao arquivo</button></div>
     </div>
     <div class="painel">
       <div class="barra" style="flex-wrap:wrap;gap:10px;">
@@ -4740,6 +4974,8 @@ async function renderizarArquivoMorto(el){
   document.getElementById('filtro-pasta-arquivo-morto').addEventListener('change', (e) => {
     ESTADO.arquivoMortoFiltroPasta = e.target.value; ESTADO.arquivoMortoPagina = 0; carregarListaArquivoMorto(el);
   });
+  document.getElementById('btn-revisao-am').addEventListener('click', () => { ESTADO.arquivoMortoTela = 'revisao'; renderizarArquivoMorto(el); });
+  document.getElementById('btn-duplicados-am').addEventListener('click', () => { ESTADO.arquivoMortoTela = 'duplicados'; ESTADO.dupAMPag = 0; renderizarArquivoMorto(el); });
   document.getElementById('btn-novo-arquivo-morto').addEventListener('click', () => {
     ESTADO.novoAM = null;
     ESTADO.arquivoMortoTela = 'novo';
@@ -4822,7 +5058,8 @@ async function carregarListaArquivoMorto(el){
   }));
   conteudo.querySelectorAll('[data-remover-arquivo-morto]').forEach(b => b.addEventListener('click', async () => {
     if(!confirm('Remover este registro do Arquivo Inativo? Essa ação não pode ser desfeita.')) return;
-    await supabase.from('arquivo_morto').delete().eq('id', b.dataset.removerArquivoMorto);
+    const { data: apagado, error: erroApagar } = await supabase.from('arquivo_morto').delete().eq('id', b.dataset.removerArquivoMorto).select('id');
+    if(erroApagar || !apagado || !apagado.length){ alert('Não foi possível remover: ' + (erroApagar ? erroApagar.message : 'o banco não permitiu (sem permissão). Avise o administrador.')); return; }
     carregarListaArquivoMorto(el);
   }));
   const btnAnt = document.getElementById('btn-pagina-anterior-am');
@@ -4955,6 +5192,13 @@ async function exibirFormularioArquivoMorto(formEl, registro, elPai, aoSalvar){
     };
     const btn = document.getElementById('btn-salvar-arquivo-morto');
     btn.disabled = true; btn.textContent = 'Salvando…';
+    const conflito = await buscarConflitoNumeroAM(pasta, numero, editando ? r.id : null);
+    if(conflito){
+      btn.disabled = false; btn.textContent = 'Salvar';
+      const sug = await proximoRegistroArquivoMorto(nome);
+      msg.innerHTML = `<div class="msg-erro">O nº ${numero} da letra ${esc(pasta.charAt(0))} já pertence a <b>${esc(conflito.nome)}</b> (${esc(conflito.pasta)}). Próximo número livre: <b>${sug.numero}</b> (${esc(sug.pasta)}).</div>`;
+      return;
+    }
     if(editando){
       const { error } = await supabase.from('arquivo_morto').update(payload).eq('id', r.id);
       btn.disabled = false; btn.textContent = 'Salvar';
@@ -4973,6 +5217,16 @@ async function exibirFormularioArquivoMorto(formEl, registro, elPai, aoSalvar){
 }
 
 const CAPACIDADE_PASTA_ARQUIVO_MORTO = 150;
+
+// Dentro de uma letra o número de registro é único (1, 2, 3… seguindo por todas as pastas da letra).
+async function buscarConflitoNumeroAM(pasta, numero, ignorarId){
+  const letra = String(pasta || '').charAt(0);
+  if(!letra || !numero) return null;
+  let q = supabase.from('arquivo_morto').select('id, nome, pasta').like('pasta', `${letra} - %`).eq('numero', numero).limit(1);
+  if(ignorarId) q = q.neq('id', ignorarId);
+  const { data } = await q;
+  return (data && data[0]) || null;
+}
 
 async function renderizarNovoArquivoInativo(el){
   if(!ESTADO.novoAM) ESTADO.novoAM = { motivo: 'transferido', busca: '', alunoId: null };
@@ -9379,7 +9633,7 @@ async function renderizarDiasLetivos(el){
         <strong style="font-size:14px;">Dias letivos por mês</strong>
         <div style="display:flex;align-items:center;gap:8px;">
           <label style="margin:0;font-size:13px;white-space:nowrap;">Ano letivo</label>
-          <input type="number" id="dl-ano" value="${ano}" style="width:90px;padding:6px 8px;border:1px solid var(--borda);border-radius:8px;" />
+          ${seletorAnoHTML('dl-ano', ano, 'width:100px;padding:6px 8px;border:1px solid var(--borda);border-radius:8px;')}
         </div>
       </div>
       <div style="padding:10px 14px;">
@@ -10714,7 +10968,7 @@ function renderizarFormularioFicha(conteudo, elPai, aluno, registro){
         msgExtracao.textContent = 'Dados extraídos! Confira os campos antes de salvar.';
       }
 
-      const preencher = (id, valor) => { const campo = document.getElementById(id); if(campo && valor !== null && valor !== undefined && valor !== '') campo.value = valor; };
+      const preencher = (id, valor) => { const campo = document.getElementById(id); if(campo && valor !== null && valor !== undefined && valor !== ''){ if(campo.tagName === 'SELECT' && !Array.from(campo.options).some(o => o.value === String(valor))) campo.add(new Option(valor, valor)); campo.value = valor; } };
 
       preencher('fn-carga-horaria', dados.carga_horaria_total);
       preencher('fn-faltas', dados.quantidade_faltas);
@@ -11081,7 +11335,7 @@ function exibirRevisaoAta(el, dadosAta, estudantesAta){
 
   el.innerHTML = `
     <div class="grade-2" style="grid-template-columns:repeat(4, 1fr);gap:10px;margin-bottom:12px;">
-      <div class="campo" style="margin-bottom:0;"><label>Ano civil</label><input type="number" id="ata-ano-civil" value="${dadosAta.ano_civil || new Date().getFullYear()}" /></div>
+      <div class="campo" style="margin-bottom:0;"><label>Ano civil</label>${seletorAnoHTML('ata-ano-civil', dadosAta.ano_civil || new Date().getFullYear())}</div>
       <div class="campo" style="margin-bottom:0;"><label>Série</label><input type="text" id="ata-serie" value="${esc(dadosAta.serie||'')}" /></div>
       <div class="campo" style="margin-bottom:0;"><label>Unidade de ensino</label><input type="text" id="ata-unidade" value="${esc(dadosAta.unidade_ensino||'')}" /></div>
       <div class="campo" style="margin-bottom:0;"><label>Carga horária anual</label><input type="text" id="ata-carga" value="${esc(dadosAta.carga_horaria_anual||'')}" /></div>
@@ -11399,7 +11653,7 @@ function exibirFormularioAno(formEl, registro, conteudo, elPai, contexto){
           <input type="checkbox" id="he-nao-preenchido" ${r.nao_preenchido ? 'checked' : ''} style="width:auto;" />
           Este ano letivo não foi preenchido (não há registro disponível — aparecerá com a faixa diagonal no Histórico Escolar)
         </label>
-        <div class="campo" style="max-width:220px;"><label>Ano civil</label><input type="number" id="he-ano-civil" value="${r.ano_civil || new Date().getFullYear()}" /></div>
+        <div class="campo" style="max-width:220px;"><label>Ano civil</label>${seletorAnoHTML('he-ano-civil', r.ano_civil || new Date().getFullYear())}</div>
         <div id="he-campos-detalhados">
         <div class="campo" style="border:1px dashed var(--borda);border-radius:10px;padding:10px 12px;margin-bottom:14px;">
           <label>Anexar histórico ou ata de notas (foto ou PDF) para preencher automaticamente</label>
@@ -11480,7 +11734,7 @@ function exibirFormularioAno(formEl, registro, conteudo, elPai, contexto){
         return;
       }
       const dados = resposta.dados || {};
-      const preencher = (id, valor) => { const campo = document.getElementById(id); if(campo && valor !== null && valor !== undefined && valor !== '') campo.value = valor; };
+      const preencher = (id, valor) => { const campo = document.getElementById(id); if(campo && valor !== null && valor !== undefined && valor !== ''){ if(campo.tagName === 'SELECT' && !Array.from(campo.options).some(o => o.value === String(valor))) campo.add(new Option(valor, valor)); campo.value = valor; } };
       preencher('he-ano-civil', dados.ano_civil);
       preencher('he-serie', dados.serie);
       preencher('he-unidade', dados.unidade_ensino);
@@ -17416,7 +17670,7 @@ function renderizarRelFreqMensalBranco(el){
         <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 10px;">Traz todos os dias úteis (segunda a sexta) do mês, com as colunas vazias — pro professor preencher a chamada no papel quando não tiver acesso ao sistema.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
           <div class="campo" style="margin:0;max-width:180px;"><label>Mês</label><select id="rel-mes">${opcoesMeses}</select></div>
-          <div class="campo" style="margin:0;max-width:120px;"><label>Ano</label><input type="number" id="rel-ano" value="${ESTADO.relatorioAno}" /></div>
+          <div class="campo" style="margin:0;max-width:120px;"><label>Ano</label>${seletorAnoHTML('rel-ano', ESTADO.relatorioAno)}</div>
           <button class="botao terracota pequeno" id="btn-rel-frequencia-mensal-branco" style="width:auto;" ${temTurma?'':'disabled'}>📝 Gerar lista em branco</button>
         </div>
       </div>
@@ -19770,7 +20024,7 @@ function renderizarRelFreqMensalDados(el){
         <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 10px;">Grade com um estudante por linha e uma coluna pra cada dia letivo do mês escolhido — só entram os dias em que a chamada foi de fato registrada (feriados/pontos facultativos ficam de fora automaticamente).</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
           <div class="campo" style="margin:0;max-width:180px;"><label>Mês</label><select id="rel-mes">${opcoesMeses}</select></div>
-          <div class="campo" style="margin:0;max-width:120px;"><label>Ano</label><input type="number" id="rel-ano" value="${ESTADO.relatorioAno}" /></div>
+          <div class="campo" style="margin:0;max-width:120px;"><label>Ano</label>${seletorAnoHTML('rel-ano', ESTADO.relatorioAno)}</div>
           <button class="botao terracota pequeno" id="btn-rel-frequencia-mensal" style="width:auto;" ${temTurma?'':'disabled'}>🖨️ Gerar</button>
         </div>
       </div>
@@ -19797,7 +20051,7 @@ function renderizarRelBaixaFrequencia(el){
         <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 12px;">Lista em ordem alfabética dos estudantes com frequência <b>igual ou abaixo de 75%</b> em pelo menos um dos dois meses escolhidos, mostrando o percentual dos dois meses (calculado pelo Sistema Presença).</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
           <div class="campo" style="margin:0;min-width:230px;"><label>Meses consecutivos</label><select id="rel-baixa-meses">${opcoesMeses}</select></div>
-          <div class="campo" style="margin:0;max-width:110px;"><label>Ano</label><input type="number" id="rel-baixa-ano" value="${ESTADO.relBaixaAno || new Date().getFullYear()}" /></div>
+          <div class="campo" style="margin:0;max-width:110px;"><label>Ano</label>${seletorAnoHTML('rel-baixa-ano', ESTADO.relBaixaAno || new Date().getFullYear())}</div>
           <div class="campo" style="margin:0;min-width:220px;"><label>Turma (opcional)</label><select id="rel-baixa-turma"><option value="">Todas as turmas</option>${opcoesTurmas}</select></div>
           <button class="botao terracota pequeno" id="btn-rel-baixa" style="width:auto;">🖨️ Gerar e imprimir</button>
         </div>
