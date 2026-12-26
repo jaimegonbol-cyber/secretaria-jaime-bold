@@ -92,7 +92,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const SUPABASE_URL = 'https://gubmypyydtdvpvglwiuq.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd1Ym15cHl5ZHRkdnB2Z2x3aXVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ0NjI3OTQsImV4cCI6MjEwMDAzODc5NH0.vV0v8QiWzauOvMkgs8KHDYA2C6BXuoYgkSl8ndWjPqU';
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: 'sb-portal-responsaveis-auth' } });
 const app = document.getElementById('app');
 const btnSair = document.getElementById('sair');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
