@@ -1118,11 +1118,14 @@ function anoLetivoAtual(){
   return anos[0] || new Date().getFullYear();
 }
 const MAX_TURMAS_POR_TURNO = 10;
+// Turmas do AEE (Atendimento Educacional Especializado) funcionam na sala do AEE e não entram no limite de turmas por turno.
+function ehTurmaAEE(nome){ return /^AEE\b/i.test((nome || '').trim()); }
 function excedeLimiteTurmas(novas, ignorarId){
   // novas: [{turno, ano_letivo}] -> retorna mensagem de erro ou null
   const cont = {};
-  (ESTADO.turmas||[]).forEach(t => { if(t.id===ignorarId) return; const k=t.ano_letivo+'|'+t.turno; cont[k]=(cont[k]||0)+1; });
+  (ESTADO.turmas||[]).forEach(t => { if(t.id===ignorarId || ehTurmaAEE(t.nome)) return; const k=t.ano_letivo+'|'+t.turno; cont[k]=(cont[k]||0)+1; });
   for(const n of novas){
+    if(ehTurmaAEE(n.nome)) continue;
     const k=n.ano_letivo+'|'+n.turno; cont[k]=(cont[k]||0)+1;
     if(cont[k]>MAX_TURMAS_POR_TURNO) return `Limite atingido: a escola pode ter no máximo ${MAX_TURMAS_POR_TURNO} turmas por turno (${n.turno} de ${n.ano_letivo}).`;
   }
@@ -3807,7 +3810,7 @@ function abrirModalEditarTurma(turma){
     const turno = document.getElementById('turma-turno').value;
     const ano_letivo = parseInt(document.getElementById('turma-ano').value, 10) || 2026;
     const btn = document.getElementById('btn-salvar-turma');
-    const erroLimite = excedeLimiteTurmas([{ turno, ano_letivo }], editando ? turma.id : null);
+    const erroLimite = excedeLimiteTurmas([{ nome, turno, ano_letivo }], editando ? turma.id : null);
     if(erroLimite){ document.getElementById('msg-turma').innerHTML = `<div class="msg-erro">${esc(erroLimite)}</div>`; return; }
     btn.disabled = true; btn.textContent = 'Salvando…';
     const { error } = editando
@@ -4799,6 +4802,7 @@ function htmlImpressaoVagas(c){
 
 function renderizarRenovacaoTurma(alvo, el, anoOrigem, anoDestino, turmasOrigem, turmasDestinoExistentes){
   const turmasParaCriar = turmasOrigem.filter(t => {
+    if(ehTurmaAEE(t.nome)) return false; // turma do AEE não é promovida de ano
     const prog = progressaoSerieTurma(t.nome);
     if(prog.concluinte) return true; // mostra como informativo, não gera criação
     const jaExiste = turmasDestinoExistentes.some(td => td.nome === prog.nomeSugerido && td.turno === t.turno);
