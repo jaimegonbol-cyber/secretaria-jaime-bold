@@ -3839,7 +3839,7 @@ async function renderizarPlanta(area, salas, vinculos, ano, podeEditar, recarreg
     const g = itens.slice().sort((a, b) => (a.id === sel) - (b.id === sel)).map(it => {
       const [w, h] = dim(it); const f = Math.max(22, Math.min(fs, w / 9));
       const linhas = it.tipo === 'sala'
-        ? [`<tspan font-weight="700">${esc(it.nome)}</tspan>`, `${cmParaMetrosTexto(it.w)} × ${cmParaMetrosTexto(it.h)} m`, `${fmtM2(it.area)} m² · ${it.cap} est.`, turmasDaSala(it.id, 'MANHÃ') ? `M: ${esc(turmasDaSala(it.id, 'MANHÃ'))}` : '', turmasDaSala(it.id, 'TARDE') ? `T: ${esc(turmasDaSala(it.id, 'TARDE'))}` : '']
+        ? [`<tspan font-weight="700">${esc(it.nome)}</tspan>`, `${cmParaMetrosTexto(it.w)} × ${cmParaMetrosTexto(it.h)} m`, `${fmtM2(it.area)} m² · ${it.cap} est.`, turmasDaSala(it.id, 'MANHÃ') ? `M: ${esc(turmasDaSala(it.id, 'MANHÃ'))}` : '', turmasDaSala(it.id, 'TARDE') ? `T: ${esc(turmasDaSala(it.id, 'TARDE'))}` : '', turmasDaSala(it.id, 'NOITE') ? `N: ${esc(turmasDaSala(it.id, 'NOITE'))}` : '']
         : [`<tspan font-weight="700">${esc(it.nome)}</tspan>`, `${cmParaMetrosTexto(it.w)} × ${cmParaMetrosTexto(it.h)} m`];
       const txt = linhas.filter(Boolean).map((t, i) => `<text x="${w / 2}" y="${h / 2 + (i - (linhas.filter(Boolean).length - 1) / 2) * f * 1.25}" font-size="${f}" text-anchor="middle" dominant-baseline="middle" fill="#1f2937" pointer-events="none">${t}</text>`).join('');
       return `<g data-item="${it.id}" transform="translate(${it.x},${it.y})" style="cursor:${podeEditar ? 'grab' : 'default'};"><rect width="${w}" height="${h}" fill="${it.tipo === 'sala' ? corSala(it) : it.cor}" stroke="${sel === it.id ? '#C2410C' : '#374151'}" stroke-width="${sel === it.id ? 9 : 4}" rx="6" />${txt}</g>`;
@@ -3986,6 +3986,7 @@ async function renderizarSalas(el){
       <td><strong>${s.capacidade}</strong> <span style="font-size:11.5px;color:var(--texto-suave);">(${s.etapa === 'infantil' ? '1,5' : '1,0'} m²/estudante)</span></td>
       <td>${celulaTurno(s, 'MANHÃ')}</td>
       <td>${celulaTurno(s, 'TARDE')}</td>
+      <td>${celulaTurno(s, 'NOITE')}</td>
       ${podeEditar ? `<td class="col-acoes"><button class="btn-icone" data-editar-sala="${s.id}" title="Editar">✏️</button><button class="btn-icone perigo" data-excluir-sala="${s.id}" title="Excluir">🗑️</button></td>` : ''}
     </tr>`;
   }).join('');
@@ -4007,7 +4008,7 @@ async function renderizarSalas(el){
     <div id="msg-salas"></div>
     ${abaPlanta ? '<div id="planta-area"></div>' : `${aviso}
     <div class="painel"><div style="overflow-x:auto;">
-      ${salas.length ? `<table><thead><tr><th>Sala</th><th>Largura × Comprimento (m)</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th>${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
+      ${salas.length ? `<table><thead><tr><th>Sala</th><th>Largura × Comprimento (m)</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th><th>Turma da noite</th>${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
     </div></div>
     <p style="font-size:12px;color:var(--texto-suave);margin-top:10px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`}`;
 
