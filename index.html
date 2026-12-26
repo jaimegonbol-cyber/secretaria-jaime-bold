@@ -1316,6 +1316,12 @@ function renderizarPainel(el){
         </div>
       </div>
     </div>
+    ${htmlTurmasAbaixoMinimo()}
+    <div id="painel-prof-sem-vinculo"></div>
+    <div class="painel" style="margin-top:12px;border:1.5px solid #B4432E;">
+      <div class="barra" style="padding:10px 14px;background:#FBE0DC;"><strong style="font-size:13.5px;color:#B4432E;">🔎 Busca ativa — estudantes com faltas seguidas</strong></div>
+      <div id="painel-ausentes" class="lista-pendentes-compacta" style="max-height:260px;overflow-y:auto;"><p style="padding:14px;color:var(--texto-suave);font-size:13px;">Carregando…</p></div>
+    </div>
     <div class="painel" style="margin-top:12px;border:1.5px solid #B4432E;">
       <div class="barra" style="padding:10px 14px;background:#FBE0DC;"><strong style="font-size:13.5px;color:#B4432E;">⚠️ Estudantes com baixa frequência (abaixo de 75%)</strong></div>
       <div id="painel-baixa-frequencia" class="lista-pendentes-compacta" style="max-height:220px;overflow-y:auto;">
@@ -1328,6 +1334,8 @@ function renderizarPainel(el){
   carregarDocsPendentesPainel();
   carregarPresencasPendentesPainel();
   carregarBaixaFrequenciaPainel();
+  carregarAusentesPainel();
+  carregarProfessoresSemVinculoPainel();
 
   if(graficoEtapaChart){ graficoEtapaChart.destroy(); graficoEtapaChart = null; }
   if(graficoTurmasChart){ graficoTurmasChart.destroy(); graficoTurmasChart = null; }
@@ -1528,6 +1536,64 @@ async function carregarPresencasPendentesPainel(){
   alvo.querySelectorAll('[data-confirmar-presenca-painel]').forEach(b => {
     b.addEventListener('click', () => confirmarPresencaResponsavelOcorrencia(b.dataset.confirmarPresencaPainel, carregarPresencasPendentesPainel));
   });
+}
+
+// Turmas abaixo do quantitativo mínimo (Portaria SEEPA 166/2026, art. 11): podem ser desfeitas se não atingirem o mínimo até 28/02.
+function htmlTurmasAbaixoMinimo(){
+  const hoje = hojeISO();
+  const itens = ESTADO.turmas.filter(t => t.ano_letivo >= Math.max(2027, anoLetivoAtual()) && !ehTurmaAEE(t.nome)).map(t => {
+    const minimo = quantidadeMinimaTurma(t.nome, t.ano_letivo);
+    if(!minimo) return null;
+    const qtd = ESTADO.alunos.filter(a => a.situacao === 'matriculado' && (a.turma_id === t.id || a.turma_proxima_id === t.id)).length;
+    return qtd < minimo ? { t, minimo, qtd } : null;
+  }).filter(Boolean).sort((a, b) => (a.t.ano_letivo - b.t.ano_letivo) || a.t.nome.localeCompare(b.t.nome, 'pt-BR'));
+  if(!itens.length) return '';
+  const prazo = `${itens[0].t.ano_letivo}-02-28`;
+  const dias = Math.round((new Date(prazo + 'T12:00:00') - new Date(hoje + 'T12:00:00')) / 86400000);
+  const textoPrazo = dias < 0 ? `O prazo de ${formatarDataBR(prazo)} já passou.` : `Prazo: ${formatarDataBR(prazo)} (${dias} dia(s)).`;
+  return `<div class="painel" style="margin-top:12px;border:1.5px solid #D98A1F;">
+      <div class="barra" style="padding:10px 14px;background:#FCEFD9;"><strong style="font-size:13.5px;color:#9A5F0B;">⚠️ Turmas de ${itens[0].t.ano_letivo} abaixo do mínimo de estudantes</strong></div>
+      <div style="padding:10px 14px;font-size:12.5px;color:var(--texto-suave);">Turmas que não atingirem o mínimo até 28/02 podem ser desfeitas, e os estudantes remanejados (Portaria SEEPA 166/2026, art. 11). ${textoPrazo} Conta quem já está matriculado ou enturmado na turma.</div>
+      <div class="lista-pendentes-compacta" style="max-height:220px;overflow-y:auto;">${itens.map(({ t, minimo, qtd }) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-top:1px solid var(--borda);font-size:13.5px;"><span><b>${esc(t.nome)}</b> · ${esc((t.turno || '').toLowerCase())}${t.ano_letivo !== itens[0].t.ano_letivo ? ` (${t.ano_letivo})` : ''}</span><span class="pill ${qtd === 0 ? 'vermelho' : 'laranja'}">${qtd}/${minimo} · faltam ${minimo - qtd}</span></div>`).join('')}</div>
+    </div>`;
+}
+
+async function carregarAusentesPainel(){
+  const alvo = document.getElementById('painel-ausentes');
+  if(!alvo) return;
+  const { data, error } = await supabase.rpc('estudantes_ausentes_consecutivos', { ano: new Date().getFullYear(), minimo: 3 });
+  if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+  if(!data || !data.length){ alvo.innerHTML = `<p style="padding:14px;color:var(--texto-suave);font-size:13px;">Nenhum estudante com 3 ou mais faltas seguidas sem justificativa. 🎉</p>`; return; }
+  const desistentes = data.filter(r => r.faltas_seguidas >= 60), busca = data.filter(r => r.faltas_seguidas < 60);
+  const linha = (r) => `<div class="item-pendente" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <span style="display:flex;gap:10px;align-items:center;min-width:0;">
+        <span style="font-weight:700;color:${r.faltas_seguidas >= 60 ? '#B4432E' : r.faltas_seguidas >= 30 ? '#D98A1F' : 'var(--texto)'};min-width:44px;" title="Faltas seguidas sem justificativa">${r.faltas_seguidas} d</span>
+        <span class="ip-aluno" title="${esc(r.nome)}">${esc(r.nome)}</span>
+        <span style="color:var(--texto-suave);font-size:12px;white-space:nowrap;">${esc(r.turma_nome || '—')}${r.ultima_presenca ? ' · última presença ' + esc(formatarDataBR(r.ultima_presenca)) : ' · nunca presente'}</span>
+      </span>
+      <button class="botao secundario pequeno" style="width:auto;flex-shrink:0;padding:3px 9px;font-size:12px;" data-ver-aluno-ausente="${r.aluno_id}">Ver estudante</button>
+    </div>`;
+  alvo.innerHTML = `
+    ${desistentes.length ? `<div style="padding:8px 14px;background:#FBE0DC;font-size:12.5px;"><b>${desistentes.length} com 60 dias letivos seguidos ou mais — considerados desistentes</b> se não houver justificativa legal; a vaga pode ser disponibilizada (Portaria SEEPA 166/2026, art. 12).</div>${desistentes.map(linha).join('')}` : ''}
+    ${busca.length ? `<div style="padding:8px 14px;background:#FCEFD9;font-size:12.5px;"><b>${busca.length} em busca ativa</b> — a escola deve iniciar a busca após o 3º dia de ausência.</div>${busca.map(linha).join('')}` : ''}`;
+  alvo.querySelectorAll('[data-ver-aluno-ausente]').forEach(b => b.addEventListener('click', () => abrirFichaAluno(b.dataset.verAlunoAusente)));
+}
+
+async function carregarProfessoresSemVinculoPainel(){
+  const alvo = document.getElementById('painel-prof-sem-vinculo');
+  if(!alvo) return;
+  const idsTurmas = new Set(turmasAnoAtual().map(t => t.id));
+  const { data, error } = await supabase.from('turma_professor_disciplina').select('funcionario_id, turma_id').range(0, 4999);
+  if(error) return;
+  const comVinculo = new Set((data || []).filter(v => idsTurmas.has(v.turma_id)).map(v => v.funcionario_id));
+  const sem = ESTADO.funcionarios.filter(f => f.ativo !== false && (f.funcao || '').toLowerCase().includes('professor') && !comVinculo.has(f.id))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  if(!sem.length){ alvo.innerHTML = ''; return; }
+  alvo.innerHTML = `<div class="painel" style="margin-top:12px;border:1.5px solid #D98A1F;">
+    <div class="barra" style="padding:10px 14px;background:#FCEFD9;"><strong style="font-size:13.5px;color:#9A5F0B;">👩‍🏫 Professores sem turma vinculada (${sem.length})</strong></div>
+    <div style="padding:8px 14px;font-size:12.5px;color:var(--texto-suave);">Sem vínculo, o professor não vê turmas no Diário. Vincule em Cadastro › Turmas (✏️ da turma › “Vincular professores de uma vez”). Professor em licença deve manter o vínculo.</div>
+    <div class="lista-pendentes-compacta" style="max-height:200px;overflow-y:auto;">${sem.map(f => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 14px;border-top:1px solid var(--borda);font-size:13.5px;"><span>${esc(f.nome)}</span><span style="color:var(--texto-suave);font-size:12px;">${esc((f.turno || '').toLowerCase())}</span></div>`).join('')}</div>
+  </div>`;
 }
 
 async function carregarBaixaFrequenciaPainel(){
@@ -2238,6 +2304,7 @@ function renderizarCadastro(el){
   const podeDiasLetivos = ESTADO.perfil.role === 'admin' || ESTADO.perfil.role === 'secretaria';
   if(ESTADO.subCadastro === 'dias_letivos' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'renovacao' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
+  if(ESTADO.subCadastro === 'docs_matricula' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'livros' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   if(ESTADO.subCadastro === 'app_resp' && !podeDiasLetivos) ESTADO.subCadastro = 'alunos';
   const podeBimestres = ['admin','secretaria','coordenacao'].includes(ESTADO.perfil.role);
@@ -2246,11 +2313,13 @@ function renderizarCadastro(el){
     { id:'alunos', label:'Estudantes' },
     { id:'turmas', label:'Turmas' },
     { id:'salas', label:'Salas' },
+    { id:'aee', label:'AEE' },
     { id:'funcionarios', label:'Funcionário' },
     ...(podeDiasLetivos ? [{ id:'dias_letivos', label:'Dias Letivos' }] : []),
     ...(podeBimestres ? [{ id:'bimestres', label:'Bimestres' }] : []),
     { id:'arquivo_morto', label:'Arquivo Inativo' },
     ...(podeDiasLetivos ? [{ id:'renovacao', label:'Renovação de Matrícula' }] : []),
+    ...(podeDiasLetivos ? [{ id:'docs_matricula', label:'Documentos da Matrícula' }] : []),
     ...(podeDiasLetivos ? [{ id:'livros', label:'Livros Didáticos' }] : []),
     ...(podeDiasLetivos ? [{ id:'app_resp', label:'App dos Responsáveis' }] : []),
   ];
@@ -2262,11 +2331,13 @@ function renderizarCadastro(el){
   const alvo = el.querySelector('#conteudo-cadastro');
   if(ESTADO.subCadastro === 'turmas') renderizarTurmas(alvo);
   else if(ESTADO.subCadastro === 'salas') renderizarSalas(alvo);
+  else if(ESTADO.subCadastro === 'aee') renderizarAEE(alvo);
   else if(ESTADO.subCadastro === 'funcionarios') renderizarFuncionarios(alvo);
   else if(ESTADO.subCadastro === 'dias_letivos' && podeDiasLetivos) renderizarDiasLetivos(alvo);
   else if(ESTADO.subCadastro === 'bimestres' && podeBimestres) renderizarBimestres(alvo);
   else if(ESTADO.subCadastro === 'arquivo_morto') renderizarArquivoMorto(alvo);
   else if(ESTADO.subCadastro === 'renovacao' && podeDiasLetivos) renderizarRenovacaoMatricula(alvo);
+  else if(ESTADO.subCadastro === 'docs_matricula' && podeDiasLetivos) renderizarDocsMatricula(alvo);
   else if(ESTADO.subCadastro === 'livros' && podeDiasLetivos) renderizarLivros(alvo);
   else if(ESTADO.subCadastro === 'app_resp' && podeDiasLetivos) renderizarAppResponsaveis(alvo);
   else renderizarAlunos(alvo);
@@ -2276,6 +2347,39 @@ function renderizarCadastro(el){
 // ALUNOS
 // ---------------------------------------------------------------
 const RESPONSAVEL_ROTULOS = { mae: 'Mãe', pai: 'Pai', responsavel: 'Responsável', avo: 'Avó/Avô', outro: 'Outro' };
+
+// Cópia de segurança (só administrador): baixa as principais tabelas numa planilha, uma aba por tabela.
+const TABELAS_COPIA_SEGURANCA = ['alunos', 'responsaveis', 'aluno_responsavel', 'turmas', 'funcionarios', 'turma_professor_disciplina', 'salas', 'sala_turma', 'aee_estudantes', 'aee_horarios',
+  'matricula_documentos', 'renovacoes_matricula', 'frequencia', 'frequencia_funcionarios', 'ocorrencias_estudantes', 'conselho_classe', 'atas_conselho_classe', 'historico_escolar_anual', 'diario_notas', 'solicitacoes_documentos', 'ferias_funcionarios', 'arquivo_morto', 'dias_letivos', 'bimestres_periodo', 'agenda_eventos'];
+async function gerarCopiaSeguranca(btn){
+  const msg = document.getElementById('msg-backup');
+  btn.disabled = true; const rotulo = btn.textContent; btn.textContent = 'Gerando cópia…';
+  try{
+    const XLSX = await import('https://esm.sh/xlsx@0.18.5');
+    const livro = XLSX.utils.book_new(); const resumo = [];
+    for(const tabela of TABELAS_COPIA_SEGURANCA){
+      btn.textContent = `Baixando ${tabela}…`;
+      let linhas = [], de = 0, erro = null;
+      for(;;){
+        const { data, error } = await supabase.from(tabela).select('*').range(de, de + 999);
+        if(error){ erro = error; break; }
+        linhas = linhas.concat(data || []);
+        if(!data || data.length < 1000) break;
+        de += 1000;
+      }
+      if(erro){ resumo.push({ Tabela: tabela, Linhas: '—', Situação: 'não copiada: ' + erro.message }); continue; }
+      const planas = linhas.map(r => { const o = {}; Object.keys(r).forEach(k => { const v = r[k]; o[k] = (v !== null && typeof v === 'object') ? JSON.stringify(v) : v; }); return o; });
+      XLSX.utils.book_append_sheet(livro, XLSX.utils.json_to_sheet(planas.length ? planas : [{}]), tabela.slice(0, 31));
+      resumo.push({ Tabela: tabela, Linhas: linhas.length, Situação: 'ok' });
+    }
+    XLSX.utils.book_append_sheet(livro, XLSX.utils.json_to_sheet(resumo), 'RESUMO');
+    livro.SheetNames.unshift(livro.SheetNames.pop());
+    XLSX.writeFile(livro, `copia-seguranca-secretaria-${hojeISO()}.xlsx`);
+    if(msg) msg.innerHTML = `<div class="msg-ok">Cópia gerada: ${resumo.filter(r => r.Situação === 'ok').length} tabelas. Guarde o arquivo em local seguro (contém dados pessoais dos estudantes).</div>`;
+  }catch(err){
+    if(msg) msg.innerHTML = `<div class="msg-erro">Erro ao gerar a cópia: ${esc(err.message || String(err))}</div>`;
+  }finally{ btn.disabled = false; btn.textContent = rotulo; }
+}
 
 async function exportarAlunosSelecionadosXLSX(btn){
   const msg = document.getElementById('msg-export-alunos');
@@ -2351,7 +2455,7 @@ function renderizarAlunos(el){
       ${ehAdmin ? `<td style="width:1%;"><input type="checkbox" class="chk-exportar-aluno" data-id="${a.id}" ${selecionados.has(a.id)?'checked':''} style="width:15px;height:15px;" /></td>` : ''}
       <td style="display:flex;align-items:center;gap:9px;">
         ${a.foto_url ? `<img src="${esc(a.foto_url)}" style="width:26px;height:26px;border-radius:50%;object-fit:cover;flex-shrink:0;" />` : `<span style="width:26px;height:26px;border-radius:50%;background:var(--areia-escura);display:inline-block;flex-shrink:0;"></span>`}
-        ${esc(a.nome)}
+        <span>${esc(a.nome)}${a.nome_social ? `<span class="pill laranja" style="margin-left:6px;font-size:10.5px;" title="Nome social: ${esc(a.nome_social)}">Nome social: ${esc(a.nome_social)}</span>` : ''}${a.nome_afetivo ? `<span class="pill verde" style="margin-left:6px;font-size:10.5px;" title="Nome afetivo (uso administrativo interno)">Afetivo: ${esc(a.nome_afetivo)}</span>` : ''}</span>
       </td>
       <td>${esc(a.turmas?.nome || '—')}</td>
       <td>${esc(a.turno || a.turmas?.turno || '—')}</td>
@@ -2673,7 +2777,8 @@ async function abrirModalAluno(a){
         </div>
         <div class="secao-titulo">Dados gerais</div>
         <div class="campo"><label>Nome completo *</label><input type="text" id="ed-nome" value="${v('nome')}" required /></div>
-        <div class="campo"><label>Nome social</label><input type="text" id="ed-nome-social" value="${v('nome_social')}" /></div>
+        <div class="campo"><label>Nome social</label><input type="text" id="ed-nome-social" value="${v('nome_social')}" /><small style="color:var(--texto-suave);font-size:11.5px;">Para estudantes travestis ou transexuais, a pedido do responsável ou do estudante maior de 18 anos (Portaria SEEPA 166/2026, art. 43).</small></div>
+        <div class="campo"><label>Nome afetivo</label><input type="text" id="ed-nome-afetivo" value="${v('nome_afetivo')}" /><small style="color:var(--texto-suave);font-size:11.5px;">Só para estudantes sob guarda ou tutela de família adotiva. Uso administrativo interno, junto do nome civil (art. 44).</small></div>
         <div class="grade-2">
           <div class="campo"><label>Data de nascimento *</label><input type="date" id="ed-nascimento" value="${vd('data_nascimento')}" required /></div>
           <div class="campo"><label>Sexo *</label>
@@ -2927,6 +3032,7 @@ async function abrirModalAluno(a){
     const dados = {
       nome: document.getElementById('ed-nome').value.trim(),
       nome_social: campoTexto('ed-nome-social'),
+      nome_afetivo: campoTexto('ed-nome-afetivo'),
       turma_id: document.getElementById('ed-turma').value || null,
       situacao: document.getElementById('ed-situacao').value,
       data_situacao: ['transferido','cancelado'].includes(document.getElementById('ed-situacao').value) ? (document.getElementById('ed-data-situacao').value || null) : null,
@@ -3218,7 +3324,8 @@ async function imprimirFichaMatricula(a){
         ${cel('NOME CIVIL', esc(a.nome), 8)}
         ${cel('FONE', esc(a.telefone||''), 4)}
 
-        ${cel('NOME SOCIAL', esc(a.nome_social||''), 12)}
+        ${cel('NOME SOCIAL', esc(a.nome_social||''), a.nome_afetivo ? 6 : 12)}
+        ${a.nome_afetivo ? cel('NOME AFETIVO', esc(a.nome_afetivo), 6) : ''}
 
         ${cel('ENDEREÇO', esc(a.endereco||''), 6)}
         ${cel('Nº', esc(a.numero||''), 2)}
@@ -3440,6 +3547,61 @@ async function imprimirAutorizacoes(a){
   janela.document.close();
   janela.focus();
 }
+// Lista em uma página: professores por turma (com disciplinas nos anos finais) e total por segmento.
+async function imprimirListaProfessores(ano, btn){
+  const rotulo = btn ? btn.textContent : ''; if(btn){ btn.disabled = true; btn.textContent = 'Gerando…'; }
+  try{
+    const turmas = ESTADO.turmas.filter(t => t.ano_letivo === ano && disciplinasDaTurma(t));
+    const { data: vincs, error } = await supabase.from('turma_professor_disciplina').select('turma_id, funcionario_id, disciplina').in('turma_id', turmas.map(t => t.id)).range(0, 4999);
+    if(error) throw error;
+    const nomeProf = {}; ESTADO.funcionarios.forEach(f => { nomeProf[f.id] = f.nome; });
+    const segs = { infantil: { titulo: 'Educação Infantil', turmas: [] }, iniciais: { titulo: 'Anos Iniciais (1º ao 5º ano)', turmas: [] }, finais: { titulo: 'Anos Finais (6º ao 9º ano)', turmas: [] } };
+    const ordem = (t) => { const n = numeroSerie(t.nome); return (n === null ? -1 : n) * 10 + (t.turno === 'TARDE' ? 1 : 0); };
+    turmas.slice().sort((a, b) => ordem(a) - ordem(b) || a.nome.localeCompare(b.nome, 'pt-BR')).forEach(t => segs[disciplinasDaTurma(t).tipo].turmas.push(t));
+    const todos = new Set();
+    const blocos = Object.keys(segs).map(chave => {
+      const seg = segs[chave]; if(!seg.turmas.length) return '';
+      const profsSeg = new Set();
+      const linhas = seg.turmas.map(t => {
+        const v = (vincs || []).filter(x => x.turma_id === t.id);
+        v.forEach(x => { profsSeg.add(x.funcionario_id); todos.add(x.funcionario_id); });
+        let conteudo;
+        if(!v.length) conteudo = '<span class="vz">sem professor vinculado</span>';
+        else if(chave === 'finais'){
+          const porDisc = {}; v.forEach(x => { (porDisc[x.disciplina] = porDisc[x.disciplina] || []).push(nomeProf[x.funcionario_id] || '—'); });
+          conteudo = '<div class="disc">' + Object.keys(porDisc).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(d => `<div><b>${esc(d)}:</b> ${esc(porDisc[d].join(' / '))}</div>`).join('') + '</div>';
+        } else {
+          const porProf = {}; v.forEach(x => { (porProf[x.funcionario_id] = porProf[x.funcionario_id] || []).push(x.disciplina); });
+          const total = disciplinasDaTurma(t).lista.length;
+          conteudo = Object.keys(porProf).map(id => { const ds = porProf[id]; return esc(nomeProf[id] || '—') + (ds.length < total && chave === 'iniciais' ? ` <i>(${esc(ds.join(', '))})</i>` : ''); }).join('; ');
+        }
+        return `<tr><td class="t">${esc(t.nome)}</td><td class="u">${esc((t.turno || '').toLowerCase())}</td><td>${conteudo}</td></tr>`;
+      }).join('');
+      return `<h3>${seg.titulo} <span>— ${seg.turmas.length} turma(s) · ${profsSeg.size} professor(es)</span></h3><table><tbody>${linhas}</tbody></table>`;
+    }).join('');
+    const janela = window.open('', '_blank');
+    if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+    const resumo = Object.keys(segs).filter(k => segs[k].turmas.length).map(k => {
+      const ids = new Set((vincs || []).filter(x => segs[k].turmas.some(t => t.id === x.turma_id)).map(x => x.funcionario_id));
+      return `${segs[k].titulo.split(' (')[0]}: <b>${ids.size}</b>`;
+    }).join(' · ');
+    janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Professores por turma ${ano}</title><style>
+      @page{ size:A4 portrait; margin:8mm; } body{ margin:0; font-family:Arial,Helvetica,sans-serif; color:#000; font-size:10px; }
+      .cab{ display:flex; align-items:center; gap:10px; border-bottom:2px solid #000; padding-bottom:5px; margin-bottom:5px; } .cab img{ width:44px; height:44px; } .cab h1{ font-size:14px; margin:0; } .cab p{ margin:2px 0 0; font-size:10.5px; }
+      h3{ font-size:11.5px; margin:7px 0 2px; background:#e8e8e8; padding:2px 5px; } h3 span{ font-weight:normal; font-size:10px; }
+      table{ width:100%; border-collapse:collapse; } td{ border:1px solid #777; padding:2px 4px; vertical-align:top; line-height:1.25; } td.t{ width:70px; font-weight:bold; white-space:nowrap; } td.u{ width:42px; }
+      .disc{ columns:3; column-gap:8px; font-size:8.8px; } .disc div{ break-inside:avoid; } .vz{ color:#a00; font-style:italic; } i{ color:#444; }
+      .tot{ margin-top:8px; border:1.5px solid #000; padding:4px 6px; font-size:11px; }
+    </style></head><body><div id="pg">
+      <div class="cab"><img src="${LOGO_ESCOLA_URL}" /><div><h1>Escola Municipal Jaime Gonçalves Bold — Professores por turma</h1><p>Ano letivo ${ano} · emitido em ${esc(formatarDataBR(hojeISO()))}</p></div></div>
+      ${blocos}
+      <div class="tot"><b>Total de professores vinculados: ${todos.size}</b> &nbsp;(${resumo}) — um professor que atua em mais de um segmento é contado em cada segmento e uma só vez no total.</div>
+    </div><script>window.onload=function(){ var pg=document.getElementById('pg'); var max=1040, z=1; while(pg.offsetHeight*z>max && z>0.45){ z-=0.03; document.body.style.zoom=z; } setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`);
+    janela.document.close(); janela.focus();
+  }catch(err){ alert('Erro ao gerar a lista: ' + (err.message || err)); }
+  finally{ if(btn){ btn.disabled = false; btn.textContent = rotulo; } }
+}
+
 async function renderizarTurmas(el){
   const contagem = {};
   ESTADO.alunos.forEach(a => { contagem[a.turma_id] = (contagem[a.turma_id]||0)+1; });
@@ -3521,6 +3683,7 @@ async function renderizarTurmas(el){
       <div><h2>Turmas</h2><p>${turmasDoAno.length} turmas cadastradas em ${ESTADO.filtroAnoTurma}</p></div>
       <div style="display:flex;gap:10px;align-items:center;">
         <select id="filtro-ano-turmas" style="width:auto;">${anosDisponiveis.map(a => `<option value="${a}" ${a===ESTADO.filtroAnoTurma?'selected':''}>${a}</option>`).join('')}</select>
+        <button class="botao secundario pequeno" id="btn-imprimir-professores" style="width:auto;">🖨️ Imprimir professores</button>
         <button class="botao terracota pequeno" id="btn-nova-turma">+ Nova turma</button>
       </div>
     </div>
@@ -3547,6 +3710,7 @@ async function renderizarTurmas(el){
     renderizarApp();
   }));
   document.getElementById('btn-nova-turma').addEventListener('click', () => abrirModalEditarTurma(null));
+  document.getElementById('btn-imprimir-professores').addEventListener('click', (e) => imprimirListaProfessores(ESTADO.filtroAnoTurma, e.currentTarget));
 }
 
 // ---------------------------------------------------------------
@@ -3710,18 +3874,445 @@ function abrirModalSala(sala, aoSalvar){
   });
 }
 
+// ---------------------------------------------------------------
+// DOCUMENTOS DA MATRÍCULA (Portaria SEEPA nº 166/2026, art. 13)
+// ---------------------------------------------------------------
+const DOCS_MATRICULA = [
+  ['requerimento', 'Requerimento de matrícula assinado'],
+  ['transferencia', 'Histórico escolar (novatos a partir do 2º ano; a declaração provisória vale 30 dias)'],
+  ['certidao', 'Certidão de nascimento ou casamento'],
+  ['residencia', 'Comprovante de residência (último mês, com CEP)'],
+  ['vacina', 'Carteira de vacinação atualizada'],
+  ['sangue', 'Comprovante de tipo sanguíneo e fator RH'],
+  ['foto', 'Foto 3x4 recente'],
+  ['nis', 'NIS (se beneficiário do Bolsa Família)'],
+  ['cpf_aluno', 'CPF do estudante'],
+  ['doc_resp', 'Documento de identificação e CPF dos responsáveis'],
+  ['cor_raca', 'Autodeclaração de cor/raça'],
+];
+// Histórico dos novatos: a declaração de transferência provisória vale 30 dias a partir da data de entrega.
+function situacaoProvisoria(docs){
+  const d = docs || {};
+  if(d.transferencia !== 'provisoria' || !d.transferencia_data) return null;
+  const ini = new Date(d.transferencia_data + 'T12:00:00'); const venc = new Date(ini.getTime() + 30 * 86400000);
+  const dias = Math.round((venc - new Date(hojeISO() + 'T12:00:00')) / 86400000);
+  return { dias, vencimento: venc.toISOString().slice(0, 10) };
+}
+function historicoPendente(docs){ const t = (docs || {}).transferencia; return !(t === 'entregue' || t === 'na'); }
+function resumoDocsMatricula(docs){
+  const d = docs || {};
+  const feitos = DOCS_MATRICULA.filter(([k]) => d[k] === 'entregue' || d[k] === 'na');
+  const faltam = DOCS_MATRICULA.filter(([k]) => !(d[k] === 'entregue' || d[k] === 'na'));
+  return { feitos: feitos.length, total: DOCS_MATRICULA.length, faltam };
+}
+
+// Aviso de pendência de histórico escolar — 4 por folha A4 (2x2), para economizar papel.
+const NOMES_CURTOS_DOCS = { requerimento:'requerimento de matrícula assinado', transferencia:'histórico escolar', certidao:'certidão de nascimento/casamento', residencia:'comprovante de residência', vacina:'carteira de vacinação', sangue:'comprovante de tipo sanguíneo e fator RH', foto:'foto 3x4', nis:'NIS', cpf_aluno:'CPF do estudante', doc_resp:'documento e CPF dos responsáveis', cor_raca:'autodeclaração de cor/raça' };
+function imprimirAvisosHistorico(alunos, dados, turmaPorId){
+  if(!alunos.length){ alert('Nenhum estudante com histórico a cobrar nesta seleção.'); return; }
+  const janela = window.open('', '_blank');
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  const cartao = (a) => {
+    const docs = dados[a.id] || {};
+    const sp = situacaoProvisoria(docs);
+    const outros = DOCS_MATRICULA.filter(([k]) => k !== 'transferencia' && !(docs[k] === 'entregue' || docs[k] === 'na')).map(([k]) => NOMES_CURTOS_DOCS[k]);
+    const paragrafoProv = sp
+      ? `Foi entregue a <b>declaração de transferência provisória</b> em ${esc(formatarDataBR(docs.transferencia_data))}, válida por 30 dias ${sp.dias < 0 ? '— <b>prazo vencido em ' : '— <b>vence em '}${esc(formatarDataBR(sp.vencimento))}</b>. Ela não substitui o histórico escolar.`
+      : `Caso tenha apenas a declaração de transferência provisória, ela vale por <b>30 dias</b> e não substitui o histórico escolar.`;
+    return `<div class="cartao">
+      <div class="topo"><img src="${LOGO_ESCOLA_URL}" /><div><b>Escola Municipal Jaime Gonçalves Bold</b><br/><span>AVISO AO RESPONSÁVEL — DOCUMENTO PENDENTE</span></div></div>
+      <p>Estudante: <b>${esc(a.nome)}</b>${turmaPorId[a.turma_id] ? ` · ${esc(turmaPorId[a.turma_id].nome)}` : ''}</p>
+      <p>Informamos que está pendente na secretaria o <b>HISTÓRICO ESCOLAR</b> da escola de origem, documento obrigatório para a matrícula de estudantes novatos a partir do 2º ano (Portaria SEEPA nº 166/2026, art. 13).</p>
+      <p>${paragrafoProv}</p>
+      ${outros.length ? `<p class="peq">Também pendente: ${esc(outros.join(', '))}.</p>` : ''}
+      <p>Pedimos que o documento seja entregue o quanto antes na secretaria da escola.</p>
+      <div class="ass"><span>Ciente do responsável: ______________________________</span><span>Data: ____/____/______</span></div>
+    </div>`;
+  };
+  const folhas = [];
+  for(let i = 0; i < alunos.length; i += 4) folhas.push(alunos.slice(i, i + 4));
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Avisos de histórico escolar</title><style>
+    @page{ size:A4; margin:8mm; } *{ box-sizing:border-box; } body{ margin:0; font-family:Arial,Helvetica,sans-serif; color:#000; }
+    .folha{ display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; width:100%; height:281mm; page-break-after:always; }
+    .folha:last-child{ page-break-after:auto; }
+    .cartao{ border:1px dashed #555; padding:6mm 6mm 5mm; font-size:12.5px; line-height:1.4; display:flex; flex-direction:column; overflow:hidden; }
+    .cartao p{ margin:0 0 7px; } .cartao .peq{ font-size:11px; }
+    .topo{ display:flex; gap:8px; align-items:center; border-bottom:1.5px solid #000; padding-bottom:5px; margin-bottom:7px; } .topo img{ width:32px; height:32px; } .topo b{ font-size:11.5px; } .topo span{ font-size:9.5px; letter-spacing:.3px; }
+    .ass{ margin-top:auto; display:flex; flex-direction:column; gap:9px; font-size:11.5px; padding-top:6px; }
+  </style></head><body>
+    ${folhas.map(f => `<div class="folha">${f.map(cartao).join('')}</div>`).join('')}
+    <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`);
+  janela.document.close(); janela.focus();
+}
+
+
+async function renderizarDocsMatricula(el){
+  if(!ESTADO.docsMatricula) ESTADO.docsMatricula = { ano: 2027, turma: '', busca: '', soPendentes: false, soHistorico: false, aberto: null, dados: null };
+  const E = ESTADO.docsMatricula;
+  el.innerHTML = `<div class="painel"><p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p></div>`;
+  const { data, error } = await supabase.from('matricula_documentos').select('aluno_id, docs').eq('ano_letivo', E.ano).range(0, 4999);
+  if(error){ el.innerHTML = `<div class="msg-erro">Erro ao carregar: ${esc(error.message)}</div>`; return; }
+  E.dados = {}; (data || []).forEach(r => { E.dados[r.aluno_id] = r.docs || {}; });
+  const turmasLista = turmasAnoAtual().slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const turmaPorId = Object.fromEntries(ESTADO.turmas.map(t => [t.id, t]));
+
+  function alunosVisiveis(){
+    const busca = E.busca.trim().toLowerCase();
+    return ESTADO.alunos.filter(a => a.situacao === 'matriculado')
+      .filter(a => !E.turma || a.turma_id === E.turma)
+      .filter(a => !busca || a.nome.toLowerCase().includes(busca))
+      .filter(a => !E.soPendentes || resumoDocsMatricula(E.dados[a.id]).faltam.length > 0)
+      .filter(a => !E.soHistorico || historicoPendente(E.dados[a.id]))
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+  function pillResumo(alunoId){
+    const r = resumoDocsMatricula(E.dados[alunoId]);
+    const cls = r.feitos === r.total ? 'verde' : r.feitos === 0 ? 'vermelho' : 'laranja';
+    return `<span class="pill ${cls}" data-pill="${alunoId}">${r.feitos === r.total ? '✅ Completo' : `${r.feitos}/${r.total}`}</span>`;
+  }
+  function selinhoProvisoria(alunoId){
+    const sp = situacaoProvisoria(E.dados[alunoId]);
+    if(!sp) return '';
+    return sp.dias < 0 ? `<span class="pill vermelho" title="Provisória venceu em ${formatarDataBR(sp.vencimento)}">Provisória vencida</span>` : `<span class="pill laranja" title="Provisória vence em ${formatarDataBR(sp.vencimento)}">Provisória: ${sp.dias} d</span>`;
+  }
+  function linhaDoc(a, k, nome, docs){
+    const extra = k === 'transferencia' ? `<option value="provisoria" ${docs[k] === 'provisoria' ? 'selected' : ''}>Só provisória</option>` : '';
+    const data = k === 'transferencia' && docs[k] === 'provisoria' ? `<div style="font-size:12px;color:var(--texto-suave);padding:2px 0 6px;">Provisória entregue em <input type="date" data-prov-data="${a.id}" value="${esc(docs.transferencia_data || '')}" style="width:auto;display:inline-block;padding:2px 6px;"> (vale 30 dias)</div>` : '';
+    return `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;font-size:13px;">
+          <span style="flex:1;min-width:0;">${esc(nome)}</span>
+          <select data-doc="${k}" data-aluno="${a.id}" style="width:130px;flex-shrink:0;">
+            <option value="" ${!docs[k] ? 'selected' : ''}>Pendente</option>${extra}<option value="entregue" ${docs[k] === 'entregue' ? 'selected' : ''}>Entregue</option><option value="na" ${docs[k] === 'na' ? 'selected' : ''}>Não se aplica</option>
+          </select></div>${data}`;
+  }
+  function blocoAluno(a){
+    const aberto = E.aberto === a.id;
+    const docs = E.dados[a.id] || {};
+    const r = resumoDocsMatricula(docs);
+    return `<div class="dm-aluno" data-aluno="${a.id}" style="border-bottom:1px solid var(--borda);">
+      <div class="dm-topo" data-abrir="${a.id}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;">
+        <div style="min-width:0;"><div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.nome)}</div>
+          <div style="font-size:12px;color:var(--texto-suave);">${esc(turmaPorId[a.turma_id]?.nome || 'Sem turma')}</div></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">${selinhoProvisoria(a.id)}${pillResumo(a.id)}</div>
+      </div>
+      <div class="dm-corpo" ${aberto ? '' : 'hidden'} style="background:#F7F5EE;padding:8px 12px 12px;">
+        ${DOCS_MATRICULA.map(([k, nome]) => linhaDoc(a, k, nome, docs)).join('')}
+        <button type="button" class="botao secundario pequeno" data-todos="${a.id}" style="width:auto;margin-top:6px;">Marcar todos como entregue</button>
+      </div>
+    </div>`;
+  }
+  function resumoGeral(){
+    const base = ESTADO.alunos.filter(a => a.situacao === 'matriculado' && (!E.turma || a.turma_id === E.turma));
+    const completos = base.filter(a => resumoDocsMatricula(E.dados[a.id]).faltam.length === 0).length;
+    const nenhum = base.filter(a => resumoDocsMatricula(E.dados[a.id]).feitos === 0).length;
+    const hist = base.filter(a => historicoPendente(E.dados[a.id])).length;
+    const venc = base.filter(a => { const sp = situacaoProvisoria(E.dados[a.id]); return sp && sp.dias < 0; }).length;
+    const prox = base.filter(a => { const sp = situacaoProvisoria(E.dados[a.id]); return sp && sp.dias >= 0 && sp.dias <= 7; }).length;
+    return `<b>${completos}</b> completo(s) · <b>${base.length - completos - nenhum}</b> em andamento · <b>${nenhum}</b> sem nenhum documento (de ${base.length} estudantes)<br><span style="color:#B4432E;">📣 Histórico a cobrar: <b>${hist}</b>${venc ? ` · <b>${venc}</b> provisória(s) vencida(s)` : ''}${prox ? ` · <b>${prox}</b> vence(m) em até 7 dias` : ''}</span>`;
+  }
+  function desenharLista(){
+    const lista = alunosVisiveis();
+    el.querySelector('#dm-resumo').innerHTML = resumoGeral();
+    el.querySelector('#dm-lista').innerHTML = lista.length ? lista.map(blocoAluno).join('') : `<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhum estudante encontrado.</p>`;
+    ligarLista();
+  }
+  async function salvar(alunoId){
+    const { error } = await supabase.from('matricula_documentos').upsert({ aluno_id: alunoId, ano_letivo: E.ano, docs: E.dados[alunoId] || {}, atualizado_em: new Date().toISOString(), atualizado_por: ESTADO.perfil.id }, { onConflict: 'aluno_id,ano_letivo' });
+    if(error) el.querySelector('#msg-dm').innerHTML = `<div class="msg-erro">Não foi possível salvar: ${esc(error.message)}</div>`;
+    else el.querySelector('#msg-dm').innerHTML = '';
+    return !error;
+  }
+  function atualizarPill(alunoId){
+    const p = el.querySelector(`[data-pill="${alunoId}"]`); if(p) p.outerHTML = pillResumo(alunoId);
+    el.querySelector('#dm-resumo').innerHTML = resumoGeral();
+  }
+  function ligarLista(){
+    el.querySelectorAll('[data-abrir]').forEach(t => t.addEventListener('click', () => {
+      const id = t.dataset.abrir; const corpo = t.parentElement.querySelector('.dm-corpo');
+      el.querySelectorAll('.dm-corpo').forEach(c => { if(c !== corpo) c.hidden = true; });
+      corpo.hidden = !corpo.hidden; E.aberto = corpo.hidden ? null : id;
+    }));
+    el.querySelectorAll('select[data-doc]').forEach(sel => sel.addEventListener('change', async () => {
+      const id = sel.dataset.aluno; const docs = Object.assign({}, E.dados[id] || {});
+      if(sel.value) docs[sel.dataset.doc] = sel.value; else delete docs[sel.dataset.doc];
+      if(sel.dataset.doc === 'transferencia'){
+        if(sel.value === 'provisoria'){ if(!docs.transferencia_data) docs.transferencia_data = hojeISO(); } else delete docs.transferencia_data;
+      }
+      E.dados[id] = docs; await salvar(id);
+      if(sel.dataset.doc === 'transferencia'){ const bloco = el.querySelector(`.dm-aluno[data-aluno="${id}"]`); bloco.outerHTML = blocoAluno(ESTADO.alunos.find(x => x.id === id)); ligarLista(); el.querySelector(`.dm-aluno[data-aluno="${id}"] .dm-corpo`).hidden = false; E.aberto = id; }
+      atualizarPill(id);
+    }));
+    el.querySelectorAll('input[data-prov-data]').forEach(inp => inp.addEventListener('change', async () => {
+      const id = inp.dataset.provData; const docs = Object.assign({}, E.dados[id] || {});
+      docs.transferencia_data = inp.value || hojeISO(); E.dados[id] = docs; await salvar(id);
+      const bloco = el.querySelector(`.dm-aluno[data-aluno="${id}"]`); bloco.outerHTML = blocoAluno(ESTADO.alunos.find(x => x.id === id)); ligarLista();
+      el.querySelector(`.dm-aluno[data-aluno="${id}"] .dm-corpo`).hidden = false; E.aberto = id; atualizarPill(id);
+    }));
+    el.querySelectorAll('[data-todos]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.todos; const docs = Object.assign({}, E.dados[id] || {});
+      DOCS_MATRICULA.forEach(([k]) => { if(docs[k] !== 'na' && docs[k] !== 'provisoria') docs[k] = 'entregue'; }); // histórico só provisório continua pendente
+      E.dados[id] = docs;
+      b.closest('.dm-aluno').querySelectorAll('select[data-doc]').forEach(sl => { sl.value = docs[sl.dataset.doc] || ''; });
+      atualizarPill(id); await salvar(id);
+    }));
+  }
+
+  el.innerHTML = `
+    <div class="cabecalho-pagina"><div><h2>Documentos da matrícula</h2><p>Controle dos documentos exigidos pela Portaria SEEPA nº 166/2026 (art. 13) para a matrícula de ${E.ano}.</p></div></div>
+    <div class="painel" style="padding:12px;margin-bottom:12px;">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <select id="dm-ano" style="width:auto;">${[2026, 2027, 2028].map(a => `<option value="${a}" ${a === E.ano ? 'selected' : ''}>Matrícula ${a}</option>`).join('')}</select>
+        <select id="dm-turma" style="width:auto;max-width:100%;"><option value="">Todas as turmas</option>${turmasLista.map(t => `<option value="${t.id}" ${t.id === E.turma ? 'selected' : ''}>${esc(t.nome)} (${esc((t.turno || '').toLowerCase())})</option>`).join('')}</select>
+        <input type="search" id="dm-busca" placeholder="Buscar estudante…" value="${esc(E.busca)}" style="flex:1;min-width:150px;">
+        <label style="font-size:13px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="dm-pend" ${E.soPendentes ? 'checked' : ''}> Só com pendência</label>
+        <label style="font-size:13px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="dm-hist" ${E.soHistorico ? 'checked' : ''}> Só histórico a cobrar</label>
+      </div>
+      <p id="dm-resumo" style="font-size:13px;margin:10px 0 0;"></p>
+      <button type="button" class="botao secundario pequeno" id="dm-imprimir-hist" style="width:auto;margin-top:8px;">🖨️ Imprimir avisos de histórico (4 por folha)</button>
+    </div>
+    <div id="msg-dm"></div>
+    <div class="painel" id="dm-lista"></div>`;
+  el.querySelector('#dm-ano').addEventListener('change', (e) => { E.ano = Number(e.target.value); E.aberto = null; renderizarDocsMatricula(el); });
+  el.querySelector('#dm-turma').addEventListener('change', (e) => { E.turma = e.target.value; desenharLista(); });
+  el.querySelector('#dm-pend').addEventListener('change', (e) => { E.soPendentes = e.target.checked; desenharLista(); });
+  el.querySelector('#dm-imprimir-hist').addEventListener('click', () => {
+    const base = ESTADO.alunos.filter(a => a.situacao === 'matriculado' && (!E.turma || a.turma_id === E.turma) && historicoPendente(E.dados[a.id]) && (!E.busca.trim() || a.nome.toLowerCase().includes(E.busca.trim().toLowerCase())))
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    imprimirAvisosHistorico(base, E.dados, turmaPorId);
+  });
+  el.querySelector('#dm-hist').addEventListener('change', (e) => { E.soHistorico = e.target.checked; desenharLista(); });
+  el.querySelector('#dm-busca').addEventListener('input', (e) => { E.busca = e.target.value; desenharLista(); });
+  desenharLista();
+}
+
 const DISCIPLINAS_TURMA = [
   'Arte', 'Ciências', 'EDHC', 'EDI', 'Educação Física', 'Geografia',
   'História', 'Língua Inglesa', 'Língua Portuguesa', 'Matemática',
   'Polivalente (Anos Iniciais)', 'Polivalente (Educação Infantil)',
 ];
 
+// ---------------------------------------------------------------
+// AEE — estudantes atendidos e horários dos atendimentos individualizados
+// Regras: até 13 estudantes por turma, 50 min por atendimento, até 2 atendimentos por semana
+// por estudante, quarta-feira é aula atividade das professoras (sem atendimento).
+// ---------------------------------------------------------------
+const AEE_DIAS = [[1, 'Segunda'], [2, 'Terça'], [4, 'Quinta'], [5, 'Sexta']];
+const AEE_DURACAO_MIN = 50;
+function aeeFimHorario(inicio){
+  const [h, m] = String(inicio).slice(0, 5).split(':').map(Number);
+  const t = h * 60 + m + AEE_DURACAO_MIN;
+  return String(Math.floor(t / 60) % 24).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+}
+function aeeRotuloHorario(inicio){ return `${String(inicio).slice(0, 5)}–${aeeFimHorario(inicio)}`; }
+
+async function renderizarAEE(el){
+  const podeEditar = ['admin', 'secretaria', 'coordenacao'].includes(ESTADO.perfil.role);
+  if(!ESTADO.aeeSel) ESTADO.aeeSel = { turma: '' };
+  const turmasAEE = ESTADO.turmas.filter(t => ehTurmaAEE(t.nome)).sort((a, b) => (b.ano_letivo - a.ano_letivo) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  if(!turmasAEE.length){ el.innerHTML = `<div class="painel" style="padding:16px;">Nenhuma turma do AEE cadastrada. Cadastre “AEE A” e “AEE B” em Cadastro › Turmas.</div>`; return; }
+  if(!turmasAEE.some(t => t.id === ESTADO.aeeSel.turma)){
+    const anoRef = anoLetivoAtual();
+    ESTADO.aeeSel.turma = (turmasAEE.find(t => t.ano_letivo === anoRef) || turmasAEE[0]).id;
+  }
+  const turma = turmasAEE.find(t => t.id === ESTADO.aeeSel.turma);
+  el.innerHTML = `<div class="painel"><p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p></div>`;
+  const [re, rh] = await Promise.all([
+    supabase.from('aee_estudantes').select('id, aluno_id').eq('turma_id', turma.id),
+    supabase.from('aee_horarios').select('id, aluno_id, dia_semana, hora_inicio').eq('turma_id', turma.id).order('hora_inicio'),
+  ]);
+  if(re.error || rh.error){ el.innerHTML = `<div class="msg-erro">Erro ao carregar: ${esc((re.error || rh.error).message)}</div>`; return; }
+  const inscritos = re.data || [], horarios = rh.data || [];
+  const alunoPorId = Object.fromEntries(ESTADO.alunos.map(a => [a.id, a]));
+  const turmaPorId = Object.fromEntries(ESTADO.turmas.map(t => [t.id, t]));
+  const estudantes = inscritos.map(i => alunoPorId[i.aluno_id]).filter(Boolean).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const horariosDe = (alunoId) => horarios.filter(h => h.aluno_id === alunoId).sort((a, b) => (a.dia_semana - b.dia_semana) || String(a.hora_inicio).localeCompare(String(b.hora_inicio)));
+  const jaNaTurma = new Set(inscritos.map(i => i.aluno_id));
+  // O atendimento do AEE é no contraturno: AEE da manhã atende quem estuda à tarde e vice-versa.
+  const turnoAEE = (turma.turno || '').toUpperCase();
+  const turnoDoAluno = (a) => (turmaPorId[a.turma_id]?.turno || '').toUpperCase();
+  const candidatos = ESTADO.alunos.filter(a => a.situacao === 'matriculado' && !jaNaTurma.has(a.id) && turnoDoAluno(a) && turnoDoAluno(a) !== turnoAEE)
+    .sort((a, b) => (Number(!!b.aee) - Number(!!a.aee)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const cheio = estudantes.length >= 13;
+  const msgErro = (e) => { document.getElementById('msg-aee').innerHTML = `<div class="msg-erro">${esc(e.message)}</div>`; };
+
+  const cartoes = estudantes.map(a => {
+    const hs = horariosDe(a.id);
+    return `<div style="border-bottom:1px solid var(--borda);padding:10px 12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="min-width:0;"><div style="font-weight:600;font-size:14px;">${esc(a.nome)}</div><div style="font-size:12px;color:var(--texto-suave);">${esc(turmaPorId[a.turma_id]?.nome || 'Sem turma')} · ${hs.length}/2 atendimento(s) por semana</div></div>
+        ${podeEditar ? `<button class="btn-icone perigo" data-aee-remover="${a.id}" title="Retirar do AEE">🗑️</button>` : ''}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center;">
+        ${hs.map(h => `<span class="pill laranja" style="font-size:12px;">${AEE_DIAS.find(d => d[0] === h.dia_semana)[1]} ${aeeRotuloHorario(h.hora_inicio)}${podeEditar ? ` <a data-aee-tirar-horario="${h.id}" style="cursor:pointer;margin-left:4px;" title="Remover">✕</a>` : ''}</span>`).join('') || '<span style="font-size:12px;color:var(--texto-suave);">Sem horário ainda.</span>'}
+        ${podeEditar && hs.length < 2 ? `<span style="display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap;">
+          <select data-aee-dia="${a.id}" style="width:auto;padding:3px 6px;">${AEE_DIAS.filter(d => !hs.some(h => h.dia_semana === d[0])).map(d => `<option value="${d[0]}">${d[1]}</option>`).join('')}</select>
+          <input type="time" data-aee-hora="${a.id}" step="300" style="width:auto;padding:3px 6px;">
+          <button type="button" class="botao secundario pequeno" data-aee-add-horario="${a.id}" style="width:auto;padding:3px 10px;">+ Horário</button></span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+
+  const colunas = AEE_DIAS.map(([d, nome]) => {
+    const itens = horarios.filter(h => h.dia_semana === d).sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio)));
+    return `<div style="border:1px solid var(--borda);border-radius:8px;padding:8px;background:#fff;">
+      <div style="font-weight:700;font-size:13px;margin-bottom:6px;">${nome}</div>
+      ${itens.map(h => `<div style="font-size:12.5px;padding:3px 0;border-top:1px dashed var(--borda);"><b>${aeeRotuloHorario(h.hora_inicio)}</b> ${esc(alunoPorId[h.aluno_id]?.nome || '—')}</div>`).join('') || '<div style="font-size:12px;color:var(--texto-suave);">Livre</div>'}
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="cabecalho-pagina"><div><h2>AEE — Atendimento Educacional Especializado</h2><p>Atendimentos individualizados no contraturno, de ${AEE_DURACAO_MIN} min, até 2 por semana por estudante. Quarta-feira é aula atividade (sem atendimento).</p></div></div>
+    <div class="painel" style="padding:12px;margin-bottom:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <select id="aee-turma" style="width:auto;">${turmasAEE.map(t => `<option value="${t.id}" ${t.id === turma.id ? 'selected' : ''}>${esc(t.nome)} (${esc((t.turno || '').toLowerCase())}) · ${t.ano_letivo}</option>`).join('')}</select>
+        <span class="pill ${cheio ? 'vermelho' : 'verde'}">${estudantes.length}/13 estudantes</span>
+        <button type="button" class="botao secundario pequeno" id="aee-imprimir" style="width:auto;margin-left:auto;">🖨️ Imprimir quadro semanal</button>
+      </div>
+      ${podeEditar ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+        <select id="aee-novo" style="flex:1;min-width:200px;" ${cheio ? 'disabled' : ''}><option value="">${cheio ? 'Turma completa (13 estudantes)' : `Adicionar estudante (estuda ${turnoAEE === 'MANHÃ' ? 'à tarde' : 'de manhã'})…`}</option>${candidatos.map(a => `<option value="${a.id}">${a.aee ? '★ ' : ''}${esc(a.nome)} · ${esc(turmaPorId[a.turma_id]?.nome || 'sem turma')}</option>`).join('')}</select>
+        <button type="button" class="botao terracota pequeno" id="aee-add" style="width:auto;" ${cheio ? 'disabled' : ''}>+ Adicionar</button></div>
+        <p style="font-size:11.5px;color:var(--texto-suave);margin:6px 0 0;">★ = estudantes marcados com AEE no cadastro. O estudante continua na turma regular dele. O atendimento é no <b>contraturno</b>: esta turma (${esc((turma.turno || '').toLowerCase())}) atende quem estuda no turno ${turnoAEE === 'MANHÃ' ? 'da tarde' : 'da manhã'}.</p>` : ''}
+    </div>
+    <div id="msg-aee"></div>
+    <div class="painel" style="margin-bottom:12px;">${cartoes || '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhum estudante nesta turma do AEE ainda.</p>'}</div>
+    <h3 style="font-size:14px;margin:14px 0 8px;">Quadro semanal</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">${colunas}</div>
+    <p style="font-size:12px;color:var(--texto-suave);margin-top:8px;">Quarta-feira: aula atividade das professoras (sem atendimento).</p>`;
+
+  el.querySelector('#aee-turma').addEventListener('change', (e) => { ESTADO.aeeSel.turma = e.target.value; renderizarAEE(el); });
+  el.querySelector('#aee-imprimir').addEventListener('click', () => imprimirQuadroAEE(turma, horarios, alunoPorId, turmaPorId, estudantes.length));
+  if(!podeEditar) return;
+  el.querySelector('#aee-add').addEventListener('click', async () => {
+    const id = el.querySelector('#aee-novo').value; if(!id) return;
+    const { error } = await supabase.from('aee_estudantes').insert({ turma_id: turma.id, aluno_id: id });
+    if(error) return msgErro(error); renderizarAEE(el);
+  });
+  el.querySelectorAll('[data-aee-remover]').forEach(b => b.addEventListener('click', async () => {
+    const a = alunoPorId[b.dataset.aeeRemover];
+    if(!confirm(`Retirar ${a.nome} do ${turma.nome}? Os horários dele também serão removidos.`)) return;
+    const { error } = await supabase.from('aee_estudantes').delete().eq('turma_id', turma.id).eq('aluno_id', a.id);
+    if(error) return msgErro(error); renderizarAEE(el);
+  }));
+  el.querySelectorAll('[data-aee-tirar-horario]').forEach(b => b.addEventListener('click', async () => {
+    const { error } = await supabase.from('aee_horarios').delete().eq('id', b.dataset.aeeTirarHorario);
+    if(error) return msgErro(error); renderizarAEE(el);
+  }));
+  el.querySelectorAll('[data-aee-add-horario]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.aeeAddHorario;
+    const dia = Number(el.querySelector(`[data-aee-dia="${id}"]`).value); const hora = el.querySelector(`[data-aee-hora="${id}"]`).value;
+    if(!hora){ document.getElementById('msg-aee').innerHTML = `<div class="msg-erro">Informe o horário de início do atendimento.</div>`; return; }
+    const { error } = await supabase.from('aee_horarios').insert({ turma_id: turma.id, aluno_id: id, dia_semana: dia, hora_inicio: hora });
+    if(error) return msgErro(error); renderizarAEE(el);
+  }));
+}
+
+function imprimirQuadroAEE(turma, horarios, alunoPorId, turmaPorId, total){
+  const janela = window.open('', '_blank');
+  if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+  const col = (d, nome) => {
+    const itens = horarios.filter(h => h.dia_semana === d).sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio)));
+    return `<div class="col"><h4>${nome}</h4>${itens.map(h => `<div class="it"><b>${aeeRotuloHorario(h.hora_inicio)}</b><br/>${esc(alunoPorId[h.aluno_id]?.nome || '—')}<br/><span>${esc(turmaPorId[alunoPorId[h.aluno_id]?.turma_id]?.nome || '')}</span></div>`).join('') || '<div class="it vazio">Livre</div>'}</div>`;
+  };
+  janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Quadro AEE ${esc(turma.nome)}</title><style>
+    @page{ size:A4 landscape; margin:10mm; } body{ margin:0; font-family:Arial,Helvetica,sans-serif; color:#000; }
+    .cab{ display:flex; align-items:center; gap:12px; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:12px; } .cab img{ width:56px; height:56px; } .cab h1{ font-size:17px; margin:0; } .cab p{ margin:2px 0 0; font-size:12.5px; }
+    .grade{ display:grid; grid-template-columns:repeat(5,1fr); gap:8px; } .col{ border:1.5px solid #000; padding:6px; min-height:120mm; } .col h4{ margin:0 0 6px; text-align:center; font-size:14px; border-bottom:1px solid #000; padding-bottom:4px; }
+    .it{ font-size:12px; padding:5px 0; border-bottom:1px dashed #888; line-height:1.3; } .it span{ font-size:10.5px; color:#444; } .vazio{ color:#777; text-align:center; } .quarta{ background:#eee; text-align:center; font-size:13px; padding-top:30mm; }
+    .rod{ margin-top:8px; font-size:11px; color:#444; }
+  </style></head><body>
+    <div class="cab"><img src="${LOGO_ESCOLA_URL}" /><div><h1>Escola Municipal Jaime Gonçalves Bold — AEE</h1><p><b>${esc(turma.nome)}</b> · ${esc((turma.turno || '').toLowerCase())} · ${turma.ano_letivo} · ${total} estudante(s) · atendimentos individualizados de ${AEE_DURACAO_MIN} min</p></div></div>
+    <div class="grade">${col(1, 'Segunda')}${col(2, 'Terça')}<div class="col quarta"><h4>Quarta</h4><b>Aula atividade</b><br/>das professoras<br/>(sem atendimento)</div>${col(4, 'Quinta')}${col(5, 'Sexta')}</div>
+    <div class="rod">Emitido em ${esc(formatarDataBR(hojeISO()))}</div>
+    <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`);
+  janela.document.close(); janela.focus();
+}
+
+// Quadro rápido: uma linha por disciplina da turma, com o professor de cada uma. Salva tudo de uma vez.
+function disciplinasDaTurma(turma){
+  const n = numeroSerie(turma.nome);
+  const nome = (turma.nome || '').replace(/°/g, 'º').toUpperCase();
+  if(/^GRUPO\s+(IV|V)\b/.test(nome)) return { tipo: 'infantil', lista: ['Polivalente (Educação Infantil)'] };
+  if(n === null || ehTurmaAEE(turma.nome)) return null;
+  if(n >= 6) return { tipo: 'finais', lista: ['Arte', 'Ciências', 'Educação Física', 'Geografia', 'História', 'Língua Inglesa', 'Língua Portuguesa', 'Matemática', temEDISerie(n) ? 'EDI' : 'EDHC'] };
+  return { tipo: 'iniciais', lista: ['Arte', 'Ciências', 'Educação Física', 'Geografia', 'História', 'Língua Portuguesa', 'Matemática'].concat(temEDISerie(n) ? ['EDI'] : []) };
+}
+async function montarVinculoRapido(turma, aoSalvar){
+  const alvo = document.getElementById('vinculo-rapido');
+  const cfg = disciplinasDaTurma(turma);
+  if(!alvo || !cfg){ if(alvo) alvo.innerHTML = ''; return; }
+  const { data: atuais, error } = await supabase.from('turma_professor_disciplina').select('id, disciplina, funcionario_id').eq('turma_id', turma.id);
+  if(error){ alvo.innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+  const porDisc = {};
+  (atuais || []).forEach(v => { (porDisc[v.disciplina] = porDisc[v.disciplina] || []).push(v); });
+  const professores = ESTADO.funcionarios.filter(f => f.ativo !== false && (f.funcao || '').toLowerCase().includes('professor')).slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const opcoes = (sel) => `<option value="">— sem professor —</option>` + professores.map(f => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.nome)}</option>`).join('');
+  const outras = ESTADO.turmas.filter(t => t.id !== turma.id && t.ano_letivo === turma.ano_letivo && disciplinasDaTurma(t)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const linhas = cfg.lista.map(d => {
+    const v = porDisc[d] || [];
+    const multiplo = v.length > 2;
+    return `<div style="margin-bottom:8px;">
+      <div style="display:flex;gap:8px;align-items:center;">
+        <label style="flex:0 0 150px;font-size:13px;font-weight:600;">${esc(d)}</label>
+        <select data-rapido="${esc(d)}" data-inicial="${multiplo ? '__multi__' : (v[0]?.funcionario_id || '')}" style="flex:1;min-width:0;" ${multiplo ? 'disabled' : ''}>${multiplo ? `<option>${v.length} professores (edite na lista abaixo)</option>` : opcoes(v[0]?.funcionario_id)}</select>
+      </div>
+      ${multiplo ? '' : `<div style="display:flex;gap:8px;align-items:center;margin-top:3px;">
+        <label style="flex:0 0 150px;font-size:11.5px;color:var(--texto-suave);text-align:right;">↳ Substituto (licença)</label>
+        <select data-rapido-sub="${esc(d)}" data-inicial="${v[1]?.funcionario_id || ''}" style="flex:1;min-width:0;font-size:13px;">${opcoes(v[1]?.funcionario_id)}</select>
+      </div>`}
+    </div>`;
+  }).join('');
+  alvo.innerHTML = `
+    <div style="background:#F3F6FB;border:1px solid var(--borda);border-radius:10px;padding:12px;">
+      <h4 style="margin:0 0 4px;">⚡ Vincular professores de uma vez</h4>
+      <p style="font-size:12px;color:var(--texto-suave);margin:0 0 10px;">Escolha o professor de cada disciplina e toque em <b>Salvar vínculos</b>. Se o professor estiver de licença, <b>mantenha-o</b> e escolha o substituto na linha de baixo; os dois ficam vinculados.</p>
+      ${cfg.tipo === 'iniciais' ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;"><label style="flex:0 0 150px;font-size:12.5px;">Polivalente (todas, menos Ed. Física)</label><select id="rapido-polivalente" style="flex:1;min-width:0;">${opcoes('')}</select></div>` : ''}
+      ${outras.length ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;"><label style="flex:0 0 150px;font-size:12.5px;">Copiar de outra turma</label><select id="rapido-copiar" style="flex:1;min-width:0;"><option value="">— escolher turma —</option>${outras.map(t => `<option value="${t.id}">${esc(t.nome)} (${esc((t.turno || '').toLowerCase())})</option>`).join('')}</select></div>` : ''}
+      ${linhas}
+      <div id="msg-rapido"></div>
+      <button type="button" class="botao terracota pequeno" id="btn-salvar-rapido" style="width:auto;margin-top:6px;">Salvar vínculos</button>
+    </div>`;
+  const selects = () => Array.from(alvo.querySelectorAll('select[data-rapido]:not([disabled])'));
+  alvo.querySelector('#rapido-polivalente')?.addEventListener('change', (e) => {
+    if(!e.target.value) return;
+    selects().forEach(sel => { if(sel.dataset.rapido !== 'Educação Física') sel.value = e.target.value; });
+  });
+  alvo.querySelector('#rapido-copiar')?.addEventListener('change', async (e) => {
+    if(!e.target.value) return;
+    const { data } = await supabase.from('turma_professor_disciplina').select('disciplina, funcionario_id').eq('turma_id', e.target.value);
+    const mapa = {}; (data || []).forEach(v => { if(!mapa[v.disciplina]) mapa[v.disciplina] = v.funcionario_id; });
+    selects().forEach(sel => { if(mapa[sel.dataset.rapido]) sel.value = mapa[sel.dataset.rapido]; });
+    document.getElementById('msg-rapido').innerHTML = `<div class="msg-ok">Professores copiados. Confira e toque em Salvar vínculos.</div>`;
+  });
+  alvo.querySelector('#btn-salvar-rapido').addEventListener('click', async () => {
+    const btn = alvo.querySelector('#btn-salvar-rapido'); const msg = document.getElementById('msg-rapido');
+    btn.disabled = true; btn.textContent = 'Salvando…';
+    let alterados = 0, erro = null;
+    for(const sel of selects()){
+      const disc = sel.dataset.rapido;
+      const sub = alvo.querySelector(`select[data-rapido-sub="${CSS.escape(disc)}"]`);
+      const principal = sel.value, substituto = sub ? sub.value : '';
+      if(principal === sel.dataset.inicial && (!sub || substituto === sub.dataset.inicial)) continue;
+      let r = await supabase.from('turma_professor_disciplina').delete().eq('turma_id', turma.id).eq('disciplina', disc);
+      const ids = [...new Set([principal, substituto].filter(Boolean))];
+      if(!r.error && ids.length) r = await supabase.from('turma_professor_disciplina').insert(ids.map(id => ({ turma_id: turma.id, funcionario_id: id, disciplina: disc, criado_por: ESTADO.perfil.id })));
+      if(r.error){ erro = r.error; break; }
+      alterados++;
+    }
+    ESTADO.disciplinasPorFuncionarioCache = null;
+    btn.disabled = false; btn.textContent = 'Salvar vínculos';
+    if(erro){ msg.innerHTML = `<div class="msg-erro">${esc(erro.message)}</div>`; return; }
+    msg.innerHTML = alterados ? `<div class="msg-ok">${alterados} disciplina(s) atualizada(s).</div>` : `<div class="msg-ok">Nada mudou.</div>`;
+    aoSalvar();
+    montarVinculoRapido(turma, aoSalvar);
+  });
+}
+
+
 function abrirModalEditarTurma(turma){
   const editando = !!turma;
   const modal = document.createElement('div');
   modal.className = 'fundo-modal';
   modal.innerHTML = `
-    <div class="modal" style="max-width:480px;max-height:92vh;overflow-y:auto;">
+    <div class="modal" style="max-width:560px;max-height:92vh;overflow-y:auto;">
       <div class="modal-topo"><h3>${editando ? 'Editar turma' : 'Nova turma'}</h3><button data-fechar>✕</button></div>
       <div id="msg-turma"></div>
       <form id="form-turma">
@@ -3739,6 +4330,7 @@ function abrirModalEditarTurma(turma){
       </form>
       ${editando ? `
       <div style="margin-top:20px;border-top:1px solid var(--borda);padding-top:14px;">
+        <div id="vinculo-rapido" style="margin-bottom:16px;"></div>
         <h4 style="margin:0 0 8px;">Professores e disciplinas desta turma</h4>
         <div id="lista-vinculos-turma"><p style="color:var(--texto-suave);font-size:13px;">Carregando…</p></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
@@ -3754,7 +4346,7 @@ function abrirModalEditarTurma(turma){
   modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', () => modal.remove()));
   modal.addEventListener('click', (e) => { if(e.target === modal) modal.remove(); });
 
-  if(editando) carregarVinculosTurma(turma.id);
+  if(editando){ carregarVinculosTurma(turma.id); montarVinculoRapido(turma, () => carregarVinculosTurma(turma.id)); }
 
   async function carregarVinculosTurma(turmaId){
     const alvo = document.getElementById('lista-vinculos-turma');
@@ -7949,8 +8541,12 @@ function renderizarUsuarios(el){
   el.innerHTML = `
     <div class="cabecalho-pagina">
       <div><h2>Usuários</h2><p>Quem tem acesso ao sistema da secretaria</p></div>
-      <button class="botao terracota pequeno" id="btn-convidar">+ Criar acesso</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${ESTADO.perfil.role === 'admin' ? '<button class="botao secundario pequeno" id="btn-backup" style="width:auto;" title="Baixa os dados do sistema numa planilha">💾 Cópia de segurança</button>' : ''}
+        <button class="botao terracota pequeno" id="btn-convidar">+ Criar acesso</button>
+      </div>
     </div>
+    <div id="msg-backup"></div>
     <div id="msg-convite"></div>
     <div class="painel">
       <div style="overflow-x:auto;"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Status</th></tr></thead><tbody>${linhas}</tbody></table></div>
@@ -7969,6 +8565,7 @@ function renderizarUsuarios(el){
     <div id="modal-permissoes-area"></div>`;
   renderizarUsoCorrecaoCamera(el.querySelector('#uso-correcao-camera'));
   document.getElementById('btn-convidar').addEventListener('click', abrirModalConvite);
+  document.getElementById('btn-backup')?.addEventListener('click', (e) => gerarCopiaSeguranca(e.currentTarget));
   el.querySelectorAll('[data-abrir-usuario]').forEach(b => b.addEventListener('click', () => {
     const linha = document.getElementById('acoes-' + b.dataset.abrirUsuario);
     if(!linha) return;
@@ -9627,11 +10224,14 @@ function extrairSerie(nomeTurma){
 
 // Quantidade de estudantes por turma, conforme normativa do município do Paulista.
 // Até 2026: Grupo IV e V = 20; 1º ao 3º ano = 25; 4º e 5º ano = 30; 6º ao 9º ano = 35.
+// Turmas do AEE: até 13 estudantes (atendimento individualizado, 50 min cada).
 // A partir de 2027 (Portaria SEEPA nº 166/2026, Quadro 1 — Resolução CME nº 1/2017):
 //   Grupo IV e V: 15 a 20 · 1º ao 3º: 15 a 25 · 4º e 5º: 20 a 30 · 6º e 7º: 20 a 35 · 8º e 9º: 20 a 40.
 function faixaQuantitativoTurma(nomeTurma, ano){
   const nomeNormalizado = (nomeTurma || '').replace(/°/g, 'º').toUpperCase();
   const novo = Number(ano) >= 2027;
+  // AEE: atendimento individualizado de 50 min, até 13 estudantes por turma (sem mínimo).
+  if(/^AEE\b/.test(nomeNormalizado)) return { min: null, max: 13 };
   if(/^GRUPO\s+(IV|V)\b/.test(nomeNormalizado)) return novo ? { min: 15, max: 20 } : { min: null, max: 20 };
   const m = nomeNormalizado.match(/^(\d+)º\s*ANO\b/);
   if(!m) return null;
@@ -11786,21 +12386,33 @@ async function carregarVisaoGeralOcorrencias(conteudo, elPai){
         </div>`).join('')
     : `<p style="color:var(--texto-suave);font-size:13px;">Nenhuma presença de responsável pendente${ESTADO.ocorrenciasTurmaId ? ' para esta turma' : ''}. 🎉</p>`;
 
-  const linhasLista = registros.length
-    ? registros.map(r => `
+  // Um estudante por linha: agrupa as ocorrências dele (a mais recente aparece; as demais ficam em "Ver estudante").
+  const gruposOc = [];
+  const idxGrupo = {};
+  registros.forEach(r => {
+    const k = r.aluno_id || r.id;
+    if(!(k in idxGrupo)){ idxGrupo[k] = gruposOc.length; gruposOc.push([]); }
+    gruposOc[idxGrupo[k]].push(r);
+  });
+  const linhasLista = gruposOc.length
+    ? gruposOc.map(grupo => {
+        const r = grupo[0]; // registros já vêm do mais recente para o mais antigo
+        const pend = grupo.filter(x => !x.presenca_responsavel_confirmada);
+        const extra = grupo.length > 1 ? ` <span class="pill laranja" style="font-size:10.5px;" title="${grupo.length} ocorrências deste estudante — veja todas em Ver estudante">${grupo.length} ocorrências</span>` : '';
+        return `
         <tr class="linha-ocorrencia-geral" data-busca="${esc((r.aluno?.nome||'').toLowerCase())}">
           <td class="oc-data">${fmtData(r.data)}</td>
-          <td class="oc-estudante oc-corta" title="${esc(r.aluno?.nome || '')}">${esc(r.aluno?.nome || 'Estudante removido')}</td>
+          <td class="oc-estudante oc-corta" title="${esc(r.aluno?.nome || '')}">${esc(r.aluno?.nome || 'Estudante removido')}${extra}</td>
           <td class="oc-turma">${esc(nomeTurma(r.aluno_id))}</td>
           <td class="oc-tipo" title="${esc(resumoTipos(r))}">${esc(resumoTipos(r))}</td>
           <td class="oc-reg oc-corta" title="${esc(r.registrado?.nome || '')}">${esc(r.registrado?.nome || '—')}</td>
-          <td class="oc-pres">${r.presenca_responsavel_confirmada ? '<span style="color:#2E7D5B;font-size:12px;">✅ Confirmada</span>' : '<span style="color:#D98A1F;font-size:12px;">⏳ Pendente</span>'}</td>
+          <td class="oc-pres">${pend.length ? `<span style="color:#D98A1F;font-size:12px;">⏳ ${pend.length > 1 ? pend.length + ' pendentes' : 'Pendente'}</span>` : '<span style="color:#2E7D5B;font-size:12px;">✅ Confirmada</span>'}</td>
           <td class="oc-acoes" style="white-space:nowrap;">
-            ${!r.presenca_responsavel_confirmada ? `<button class="botao secundario pequeno" style="width:auto;padding:4px 10px;color:#2E7D5B;border-color:#2E7D5B;" data-confirmar-presenca-geral="${r.id}" title="Confirmar presença">✅<span class="bt"> Confirmar</span></button>` : ''}
+            ${pend.length === 1 ? `<button class="botao secundario pequeno" style="width:auto;padding:4px 10px;color:#2E7D5B;border-color:#2E7D5B;" data-confirmar-presenca-geral="${pend[0].id}" title="Confirmar presença">✅<span class="bt"> Confirmar</span></button>` : ''}
             <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-ver-aluno-ocorrencia="${r.aluno_id}" title="Ver estudante">👁️<span class="bt"> Ver estudante</span></button>
-            <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-imprimir-ficha-geral="${r.id}" title="Imprimir ficha">🖨️<span class="bt"> Imprimir</span></button>
+            <button class="botao secundario pequeno" style="width:auto;padding:4px 10px;" data-imprimir-ficha-geral="${r.id}" title="Imprimir a ficha mais recente">🖨️<span class="bt"> Imprimir</span></button>
           </td>
-        </tr>`).join('')
+        </tr>`; }).join('')
     : `<tr><td colspan="7" style="color:var(--texto-suave);font-size:13px;text-align:center;padding:16px;">Nenhuma ocorrência encontrada.</td></tr>`;
 
   conteudo.innerHTML = `

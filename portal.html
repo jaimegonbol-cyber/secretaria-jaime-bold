@@ -197,6 +197,7 @@ function telaPrincipal(){
   document.getElementById('sub').textContent = 'Olá, ' + (d.nome || '').split(' ')[0];
   app.innerHTML = `
     <div id="instalar" class="cartao oculto"></div>
+    <div id="push-card" class="cartao oculto"></div>
     ${alunos.length > 1 ? '<label for="sel-aluno" style="margin-top:0;">Estudante</label><select id="sel-aluno">' + alunos.map(a => '<option value="' + esc(a.id) + '" ' + (a.id === estado.aluno ? 'selected' : '') + '>' + esc(a.nome) + '</option>').join('') + '</select><div style="height:10px"></div>' : ''}
     ${aluno ? '<div class="cartao" style="padding:12px 16px;"><b>' + esc(aluno.nome) + '</b><div class="suave">' + esc(aluno.turma || '') + ' · ' + esc(String(aluno.turno || '').toLowerCase()) + ' · ' + esc(aluno.ano || '') + '</div></div>' : '<div class="cartao suave">Nenhum estudante matriculado vinculado ao seu cadastro.</div>'}
     <div class="abas">
@@ -207,7 +208,7 @@ function telaPrincipal(){
     </div>
     <div id="conteudo"></div>
     <p class="suave" style="text-align:center;margin-top:18px;">Os dados são exibidos somente para o responsável cadastrado na escola. Em caso de dúvida, procure a secretaria.</p>`;
-  mostrarInstalar();
+  mostrarInstalar(); montarPush();
   const sel = document.getElementById('sel-aluno'); if(sel) sel.onchange = () => { estado.aluno = sel.value; telaPrincipal(); };
   app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { estado.aba = b.dataset.aba; telaPrincipal(); });
   const alvo = document.getElementById('conteudo');
@@ -217,6 +218,48 @@ function telaPrincipal(){
   if(!aluno) return;
   if(estado.aba === 'notas') return viewNotas(alvo, aluno);
   return viewFrequencia(alvo, aluno);
+}
+
+// ---- avisos no celular (notificações push) ----
+const b64ParaBytes = (b64) => { const p = '='.repeat((4 - b64.length % 4) % 4); const r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+async function registrarInscricao(sub){
+  const j = sub.toJSON();
+  const { error } = await supabase.rpc('portal_push_inscrever', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+  if(error) throw error;
+}
+async function montarPush(){
+  const alvo = document.getElementById('push-card'); if(!alvo) return;
+  const suportado = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if(!suportado){
+    if(/iphone|ipad|ipod/i.test(navigator.userAgent)){ alvo.classList.remove('oculto'); alvo.innerHTML = '<b>🔔 Receba avisos no celular</b><div class="suave">Para receber avisos de falta e recados da escola no iPhone, primeiro instale o aplicativo: toque em <b>Compartilhar</b> e depois em <b>"Adicionar à Tela de Início"</b>. Depois abra o aplicativo pelo ícone e volte aqui.</div>'; }
+    return;
+  }
+  try{
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    alvo.classList.remove('oculto');
+    if(Notification.permission === 'denied'){ alvo.innerHTML = '<b>🔔 Avisos bloqueados</b><div class="suave">As notificações estão bloqueadas neste celular. Para receber, libere as notificações deste aplicativo nas configurações do celular.</div>'; return; }
+    if(sub && Notification.permission === 'granted'){
+      registrarInscricao(sub).catch(() => {});
+      alvo.innerHTML = '<b>🔔 Avisos neste celular: ativados</b><div class="suave">Você receberá aviso de faltas, comunicações e recados da escola.</div><button class="btn sec" id="btn-push-off">Desativar neste celular</button>';
+      document.getElementById('btn-push-off').onclick = async () => { try{ await supabase.rpc('portal_push_cancelar', { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }catch(e){} montarPush(); };
+      return;
+    }
+    alvo.innerHTML = '<b>🔔 Receba avisos no celular</b><div class="suave">Ative para ser avisado(a) quando houver falta, comunicação ou recado da escola.</div><div id="msg-push"></div><button class="btn" id="btn-push-on">Ativar avisos</button>';
+    document.getElementById('btn-push-on').onclick = async () => {
+      const btn = document.getElementById('btn-push-on'), msg = document.getElementById('msg-push');
+      btn.disabled = true; btn.textContent = 'Ativando…';
+      try{
+        const perm = await Notification.requestPermission();
+        if(perm !== 'granted'){ msg.innerHTML = '<div class="erro">Sem a permissão, não é possível enviar avisos.</div>'; btn.disabled = false; btn.textContent = 'Ativar avisos'; return; }
+        const { data: chave, error } = await supabase.rpc('portal_push_chave');
+        if(error || !chave) throw error || new Error('chave');
+        const nova = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ParaBytes(chave) });
+        await registrarInscricao(nova);
+        montarPush();
+      }catch(e){ msg.innerHTML = '<div class="erro">Não foi possível ativar agora. Tente novamente.</div>'; btn.disabled = false; btn.textContent = 'Ativar avisos'; }
+    };
+  }catch(e){}
 }
 
 async function chamar(nome, args){
@@ -301,7 +344,8 @@ async function viewAvisos(alvo){
   alvo.innerHTML = a.length ? a.map(x => '<div class="cartao aviso"><b>' + esc(x.titulo) + '</b><div style="white-space:pre-wrap;margin-top:4px;">' + esc(x.texto) + '</div>' + (x.imagem ? '<a href="' + esc(imgAviso(x.imagem)) + '" target="_blank" rel="noopener"><img src="' + esc(imgAviso(x.imagem)) + '" alt="" loading="lazy" style="width:100%;height:auto;border-radius:10px;margin-top:8px;display:block;"></a>' : '') + '<small>' + fmtData(x.data) + '</small></div>').join('') : '<div class="cartao suave">Nenhum aviso no momento.</div>';
 }
 
-btnSair.onclick = async () => { await supabase.auth.signOut({ scope: 'local' }); estado = { dados: null, aluno: null, aba: 'alertas' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
+btnSair.onclick = async () => { try{ if('serviceWorker' in navigator && 'PushManager' in window){ const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if(sub){ await supabase.rpc('portal_push_cancelar', { p_endpoint: sub.endpoint }); await sub.unsubscribe(); } } }catch(e){}
+  await supabase.auth.signOut({ scope: 'local' }); estado = { dados: null, aluno: null, aba: 'alertas' }; document.getElementById('sub').textContent = 'Aplicativo dos responsáveis'; telaLogin(); };
 supabase.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_OUT' && !estado.dados) return; });
 carregar().finally(() => window.fecharSplash && window.fecharSplash());
 </script>
