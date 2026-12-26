@@ -292,6 +292,9 @@
     box-shadow:0 2px 6px rgba(0,0,0,.08);margin-bottom:12px;
   }
   .btn-voltar-painel:hover{background:var(--areia);}
+  /* botões Voltar em cinza para ficarem bem visíveis */
+  .btn-voltar-painel,.botao.secundario[id$="voltar"]{background:#6B7280 !important;border:1px solid #4B5563 !important;color:#fff !important;}
+  .btn-voltar-painel:hover,.botao.secundario[id$="voltar"]:hover{background:#4B5563 !important;}
   .linha-turma-renovacao:hover{background:var(--areia);}
 
   @media (max-width:760px){
@@ -3956,6 +3959,7 @@ async function renderizarSalas(el){
   const turmaPorId = Object.fromEntries(ESTADO.turmas.map(t => [t.id, t]));
   const vincDoAno = vinculos.filter(v => v.ano_letivo === ano);
   const turmasSemSala = turmasAno.filter(t => !vincDoAno.some(v => v.turma_id === t.id));
+  const temNoite = turmasAno.some(t => (t.turno||'').toUpperCase() === 'NOITE') || vincDoAno.some(v => v.turno === 'NOITE');
 
   function celulaTurno(sala, turno){
     const atual = vincDoAno.find(v => v.sala_id === sala.id && v.turno === turno);
@@ -3965,12 +3969,12 @@ async function renderizarSalas(el){
     if(atual){
       const qtd = contagem[atual.turma_id] || 0;
       const cor = qtd > sala.capacidade ? '#B4432E' : qtd === sala.capacidade ? '#D98A1F' : 'var(--texto-suave)';
-      info = `<div style="font-size:12px;margin-top:3px;color:${cor};font-weight:600;" title="Estudantes na turma / capacidade da sala">${qtd}/${sala.capacidade} estudantes${qtd > sala.capacidade ? ' ⚠️ acima da capacidade da sala' : ''}</div>`;
+      info = `<div style="font-size:11px;margin-top:1px;color:${cor};font-weight:600;" title="Estudantes na turma / capacidade da sala">${qtd}/${sala.capacidade} estud.${qtd > sala.capacidade ? ' ⚠️ acima da capacidade' : ''}</div>`;
     }
     if(!podeEditar){
       return atual ? `<strong>${esc(turmaPorId[atual.turma_id]?.nome || '—')}</strong>${info}` : '<span style="color:var(--texto-suave);">—</span>';
     }
-    return `<select data-sala="${sala.id}" data-turno="${turno}" style="min-width:130px;">
+    return `<select data-sala="${sala.id}" data-turno="${turno}">
       <option value="">— livre —</option>
       ${opcoes.map(t => `<option value="${t.id}" ${atual && atual.turma_id === t.id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}
     </select>${info}`;
@@ -3980,13 +3984,13 @@ async function renderizarSalas(el){
     const minimo = SALA_AREA_MINIMA[s.etapa];
     const abaixo = Number(s.area_m2) < minimo;
     return `<tr>
-      <td><strong>${esc(s.nome)}</strong><div style="font-size:11.5px;color:var(--texto-suave);">${s.etapa === 'infantil' ? 'Educação Infantil' : 'Ens. Fundamental / EJA'}</div></td>
+      <td><strong>${esc(s.nome)}</strong>${s.etapa === 'infantil' ? ' <span style="font-size:11px;color:var(--texto-suave);">(Infantil)</span>' : ''}</td>
       <td style="white-space:nowrap;">${cmParaMetrosTexto(s.largura_cm)} × ${cmParaMetrosTexto(s.comprimento_cm)} m</td>
       <td style="white-space:nowrap;">${fmtM2(s.area_m2)} m² ${abaixo ? `<span class="pill vermelho" title="A Portaria SEEPA 166/2026 exige no mínimo ${minimo} m² por sala">⚠️ &lt; ${minimo} m²</span>` : ''}</td>
-      <td><strong>${s.capacidade}</strong> <span style="font-size:11.5px;color:var(--texto-suave);">(${s.etapa === 'infantil' ? '1,5' : '1,0'} m²/estudante)</span></td>
+      <td><strong>${s.capacidade}</strong></td>
       <td>${celulaTurno(s, 'MANHÃ')}</td>
       <td>${celulaTurno(s, 'TARDE')}</td>
-      <td>${celulaTurno(s, 'NOITE')}</td>
+      ${temNoite ? `<td>${celulaTurno(s, 'NOITE')}</td>` : ''}
       ${podeEditar ? `<td class="col-acoes"><button class="btn-icone" data-editar-sala="${s.id}" title="Editar">✏️</button><button class="btn-icone perigo" data-excluir-sala="${s.id}" title="Excluir">🗑️</button></td>` : ''}
     </tr>`;
   }).join('');
@@ -4007,10 +4011,11 @@ async function renderizarSalas(el){
     <div class="subtabs" style="margin-bottom:12px;"><button class="aba-cadastro ${abaPlanta ? '' : 'ativa'}" data-salas-aba="lista">Lista e turmas</button><button class="aba-cadastro ${abaPlanta ? 'ativa' : ''}" data-salas-aba="planta">🗺️ Planta da escola</button></div>
     <div id="msg-salas"></div>
     ${abaPlanta ? '<div id="planta-area"></div>' : `${aviso}
-    <div class="painel"><div style="overflow-x:auto;">
-      ${salas.length ? `<table><thead><tr><th>Sala</th><th>Largura × Comprimento (m)</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th><th>Turma da noite</th>${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
+    <style>.tabela-salas th,.tabela-salas td{padding:5px 8px !important;font-size:13px;line-height:1.25;vertical-align:middle;}.tabela-salas select{padding:4px 6px;font-size:13px;min-width:0;width:100%;}.tabela-salas .btn-icone{padding:2px 5px;}</style>
+    <div class="painel"><div>
+      ${salas.length ? `<table class="tabela-salas" style="width:100%;table-layout:auto;"><thead><tr><th>Sala</th><th>Largura × Compr.</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th>${temNoite ? '<th>Turma da noite</th>' : ''}${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
     </div></div>
-    <p style="font-size:12px;color:var(--texto-suave);margin-top:10px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`}`;
+    <p style="font-size:11.5px;color:var(--texto-suave);margin-top:6px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`}`;
 
   document.getElementById('filtro-ano-salas').addEventListener('change', (e) => { ESTADO.filtroAnoSala = Number(e.target.value); renderizarSalas(el); });
   el.querySelectorAll('[data-salas-aba]').forEach(b => b.addEventListener('click', () => { ESTADO.salasAba = b.dataset.salasAba; renderizarSalas(el); }));
