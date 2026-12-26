@@ -3976,15 +3976,15 @@ async function renderizarSalas(el){
       const capS = capSalaPara(sala, turmaPorId[atual.turma_id]);
       const limite = maxT ? Math.min(maxT, capS) : capS;
       const cor = qtd > limite ? '#B4432E' : qtd === limite ? '#D98A1F' : 'var(--texto-suave)';
-      const aviso = qtd > maxT && maxT ? ` ⚠️ acima do máximo da turma` : (qtd > capS ? ' ⚠️ não cabe na sala (m²)' : '');
-      info = `<div style="font-size:11px;margin-top:1px;color:${cor};font-weight:600;" title="Estudantes / máximo da turma (norma) · capacidade da sala">${qtd}${maxT ? '/' + maxT + ' (máx. turma)' : ' estud.'} · sala comporta ${capS}${aviso}</div>`;
+      const aviso = (maxT && qtd > maxT) ? ' ⚠️' : (qtd > capS ? ' ⚠️' : '');
+      info = `<div style="font-size:11px;margin-top:1px;color:${cor};font-weight:600;white-space:nowrap;" title="${qtd} estudantes · máximo da turma ${maxT ?? '—'} (norma) · a sala comporta ${capS} pela metragem${aviso ? ' — ACIMA DO LIMITE' : ''}">${qtd}${maxT ? '/' + maxT : ''} · sala ${capS}${aviso}</div>`;
     }
     if(!podeEditar){
       return atual ? `<strong>${esc(turmaPorId[atual.turma_id]?.nome || '—')}</strong>${info}` : '<span style="color:var(--texto-suave);">—</span>';
     }
     return `<select data-sala="${sala.id}" data-turno="${turno}" class="${atual ? 'sel-preenchido' : ''}">
       <option value="">— livre —</option>
-      ${opcoes.map(t => { const q = contagem[t.id] || 0; const cabe = q <= capSalaPara(sala, t); return `<option value="${t.id}" ${atual && atual.turma_id === t.id ? 'selected' : ''}>${esc(t.nome)} (${q} estud.)${cabe ? '' : ' ⚠️ não cabe'}</option>`; }).join('')}
+      ${opcoes.map(t => { const q = contagem[t.id] || 0; const cabe = q <= capSalaPara(sala, t); return `<option value="${t.id}" ${atual && atual.turma_id === t.id ? 'selected' : ''}>${esc(t.nome)} (${q})${cabe ? '' : ' ⚠️'}</option>`; }).join('')}
     </select>${info}`;
   }
 
@@ -3993,9 +3993,8 @@ async function renderizarSalas(el){
     const abaixo = Number(s.area_m2) < minimo;
     return `<tr>
       <td><strong>${esc(s.nome)}</strong>${s.etapa === 'infantil' ? ' <span style="font-size:11px;color:var(--texto-suave);">(Infantil)</span>' : ''}</td>
-      <td style="white-space:nowrap;">${cmParaMetrosTexto(s.largura_cm)} × ${cmParaMetrosTexto(s.comprimento_cm)} m</td>
-      <td style="white-space:nowrap;">${fmtM2(s.area_m2)} m² ${abaixo ? `<span class="pill vermelho" title="A Portaria SEEPA 166/2026 exige no mínimo ${minimo} m² por sala">⚠️ &lt; ${minimo} m²</span>` : ''}</td>
-      <td><strong>${s.capacidade}</strong></td>
+      <td style="white-space:nowrap;">${cmParaMetrosTexto(s.largura_cm)} × ${cmParaMetrosTexto(s.comprimento_cm)} m · <strong>${fmtM2(s.area_m2)} m²</strong> ${abaixo ? `<span class="pill vermelho" title="A Portaria SEEPA 166/2026 exige no mínimo ${minimo} m² por sala">⚠️ &lt; ${minimo}</span>` : ''}</td>
+      <td style="text-align:center;"><strong>${s.capacidade}</strong></td>
       <td>${celulaTurno(s, 'MANHÃ')}</td>
       <td>${celulaTurno(s, 'TARDE')}</td>
       ${temNoite ? `<td>${celulaTurno(s, 'NOITE')}</td>` : ''}
@@ -4005,7 +4004,7 @@ async function renderizarSalas(el){
 
   const aviso = turmasSemSala.length
     ? `<div class="painel" style="padding:12px 16px;margin-bottom:12px;font-size:13px;"><strong>Turmas de ${ano} sem sala:</strong> ${turmasSemSala.map(t => `${esc(t.nome)} (${esc((t.turno||'').toLowerCase())})`).join(' · ')}</div>`
-    : (turmasAno.length ? `<div class="painel" style="padding:12px 16px;margin-bottom:12px;font-size:13px;">✅ Todas as turmas de ${ano} têm sala.</div>` : '');
+    : (turmasAno.length ? `<div style="font-size:12px;margin-bottom:6px;color:var(--texto-suave);">✅ Todas as turmas de ${ano} têm sala.</div>` : '');
 
   const abaPlanta = ESTADO.salasAba === 'planta';
   el.innerHTML = `
@@ -4013,21 +4012,32 @@ async function renderizarSalas(el){
       <div><h2>Salas de aula</h2><p>${salas.length} sala(s) cadastrada(s) · vínculo com as turmas de ${ano}</p></div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
         <select id="filtro-ano-salas" style="width:auto;">${anos.map(a => `<option value="${a}" ${a===ano?'selected':''}>${a}</option>`).join('')}</select>
+         <button class="botao secundario pequeno" id="btn-salas-imprimir" style="width:auto;">🖨️ Imprimir</button>
         ${podeEditar ? '<button class="botao secundario pequeno" id="btn-salas-lote" style="width:auto;">Cadastrar várias (Sala 1 a 10 e AEE)</button><button class="botao terracota pequeno" id="btn-nova-sala">+ Nova sala</button>' : ''}
       </div>
     </div>
     <div class="subtabs" style="margin-bottom:12px;"><button class="aba-cadastro ${abaPlanta ? '' : 'ativa'}" data-salas-aba="lista">Lista e turmas</button><button class="aba-cadastro ${abaPlanta ? 'ativa' : ''}" data-salas-aba="planta">🗺️ Planta da escola</button></div>
     <div id="msg-salas"></div>
     ${abaPlanta ? '<div id="planta-area"></div>' : `${aviso}
-    <div class="painel" style="padding:8px 14px;margin-bottom:8px;font-size:12.5px;line-height:1.5;"><strong>Máximo de estudantes por turma (${ano}):</strong> Educação Infantil (Grupo IV e V) <b>${capacidadeMaximaTurma('GRUPO V A', ano)}</b> · Anos Iniciais: 1º ao 3º ano <b>${capacidadeMaximaTurma('1º ANO A', ano)}</b>, 4º e 5º ano <b>${capacidadeMaximaTurma('4º ANO A', ano)}</b> · Anos Finais: 6º e 7º ano <b>${capacidadeMaximaTurma('6º ANO A', ano)}</b>, 8º e 9º ano <b>${capacidadeMaximaTurma('8º ANO A', ano)}</b> · AEE <b>${capacidadeMaximaTurma('AEE A', ano)}</b></div>
-    <style>.tabela-salas th,.tabela-salas td{padding:5px 8px !important;font-size:13px;line-height:1.25;vertical-align:middle;}.tabela-salas select{padding:4px 6px;font-size:13px;min-width:0;width:100%;}.tabela-salas .btn-icone{padding:2px 5px;}.tabela-salas select.sel-preenchido{background:#E3F4E6;border:2px solid #2E8B4E;color:#14532D;font-weight:700;}</style>
+    <div class="painel" style="padding:5px 12px;margin-bottom:6px;font-size:12px;line-height:1.35;"><strong>Máx. por turma (${ano}):</strong> Infantil (Grupo IV e V) <b>${capacidadeMaximaTurma('GRUPO V A', ano)}</b> · Anos Iniciais: 1º–3º <b>${capacidadeMaximaTurma('1º ANO A', ano)}</b>, 4º–5º <b>${capacidadeMaximaTurma('4º ANO A', ano)}</b> · Anos Finais: 6º–7º <b>${capacidadeMaximaTurma('6º ANO A', ano)}</b>, 8º–9º <b>${capacidadeMaximaTurma('8º ANO A', ano)}</b> · AEE <b>${capacidadeMaximaTurma('AEE A', ano)}</b> · <span style="color:var(--texto-suave);">Em cada turma: estudantes/máx. da turma · capacidade da sala (m²)</span></div>
+    <style>.tabela-salas th,.tabela-salas td{padding:5px 8px !important;font-size:13px;line-height:1.25;vertical-align:middle;}.tabela-salas select{padding:3px 4px;font-size:12.5px;min-width:0;width:100%;}.tabela-salas th,.tabela-salas td{padding:3px 6px !important;}.tabela-salas td:nth-child(n+4){min-width:150px;}.tabela-salas .btn-icone{padding:2px 5px;}.tabela-salas select.sel-preenchido{background:#E3F4E6;border:2px solid #2E8B4E;color:#14532D;font-weight:700;}</style>
     <div class="painel"><div>
-      ${salas.length ? `<table class="tabela-salas" style="width:100%;table-layout:auto;"><thead><tr><th>Sala</th><th>Largura × Compr.</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th>${temNoite ? '<th>Turma da noite</th>' : ''}${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
+      ${salas.length ? `<table class="tabela-salas" style="width:100%;table-layout:auto;"><thead><tr><th>Sala</th><th>Medidas · área</th><th title="Estudantes que a sala comporta pela metragem">Cap.</th><th>Turma da manhã</th><th>Turma da tarde</th>${temNoite ? '<th>Turma da noite</th>' : ''}${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
     </div></div>
     <p style="font-size:11.5px;color:var(--texto-suave);margin-top:6px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`}`;
 
   document.getElementById('filtro-ano-salas').addEventListener('change', (e) => { ESTADO.filtroAnoSala = Number(e.target.value); renderizarSalas(el); });
   el.querySelectorAll('[data-salas-aba]').forEach(b => b.addEventListener('click', () => { ESTADO.salasAba = b.dataset.salasAba; renderizarSalas(el); }));
+  document.getElementById('btn-salas-imprimir').addEventListener('click', () => {
+    const lin = salas.map(s => {
+      const cel = (turno) => { const v = vincDoAno.find(x => x.sala_id === s.id && x.turno === turno); if(!v) return '—'; const t = turmaPorId[v.turma_id]; const q = contagem[v.turma_id] || 0; const mx = capacidadeMaximaTurma(t?.nome, ano); return `<b>${esc(t?.nome || '—')}</b> — ${q}${mx ? '/' + mx : ''}`; };
+      return `<tr><td><b>${esc(s.nome)}</b></td><td>${cmParaMetrosTexto(s.largura_cm)} × ${cmParaMetrosTexto(s.comprimento_cm)} m</td><td>${fmtM2(s.area_m2)} m²</td><td>${s.capacidade}</td><td>${cel('MANHÃ')}</td><td>${cel('TARDE')}</td>${temNoite ? `<td>${cel('NOITE')}</td>` : ''}</tr>`;
+    }).join('');
+    const w = window.open('', '_blank');
+    if(!w){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Salas de aula ${ano}</title><style>@page{size:A4 landscape;margin:10mm}body{font-family:Arial,sans-serif;font-size:12px;color:#111}h1{font-size:16px;margin:0 0 2px}p{margin:0 0 8px;font-size:11px;color:#444}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:4px 6px;text-align:left}th{background:#e8e8e8}</style></head><body><h1>Escola Municipal Jaime Gonçalves Bold — Salas de aula ${ano}</h1><p>Turma — estudantes/máximo da turma. Máximos: Grupo IV e V ${capacidadeMaximaTurma('GRUPO V A', ano)} · 1º–3º ${capacidadeMaximaTurma('1º ANO A', ano)} · 4º–5º ${capacidadeMaximaTurma('4º ANO A', ano)} · 6º–7º ${capacidadeMaximaTurma('6º ANO A', ano)} · 8º–9º ${capacidadeMaximaTurma('8º ANO A', ano)} · AEE ${capacidadeMaximaTurma('AEE A', ano)}. Capacidade da sala = área ÷ 1,0 m² (1,5 m² no Infantil).</p><table><thead><tr><th>Sala</th><th>Medidas</th><th>Área</th><th>Cap.</th><th>Turma da manhã</th><th>Turma da tarde</th>${temNoite ? '<th>Turma da noite</th>' : ''}</tr></thead><tbody>${lin}</tbody></table><script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+    w.document.close();
+  });
   if(podeEditar){
     document.getElementById('btn-nova-sala').addEventListener('click', () => abrirModalSala(null, () => renderizarSalas(el)));
     document.getElementById('btn-salas-lote').addEventListener('click', () => abrirModalSalasEmLote(salas, () => renderizarSalas(el)));
