@@ -3738,6 +3738,206 @@ function metrosParaCm(v){ const n = parseFloat(String(v||'').replace(',', '.'));
 function cmParaMetrosTexto(cm){ return (cm/100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function fmtM2(n){ return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
+
+// ---------------------------------------------------------------
+// SALAS: cadastro rápido (Sala 1 a 10 + Sala do AEE) e PLANTA da escola (salas desenhadas em escala, arrastáveis)
+const NOMES_SALAS_PADRAO = ['Sala 01', 'Sala 02', 'Sala 03', 'Sala 04', 'Sala 05', 'Sala 06', 'Sala 07', 'Sala 08', 'Sala 09', 'Sala 10', 'Sala do AEE'];
+function abrirModalSalasEmLote(existentes, aoSalvar){
+  const jaTem = new Set(existentes.map(s => normNomeAM(s.nome)));
+  const modal = document.createElement('div'); modal.className = 'fundo-modal';
+  modal.innerHTML = `<div class="modal" style="max-width:560px;max-height:92vh;overflow-y:auto;">
+    <div class="modal-topo"><h3>Cadastrar várias salas</h3><button data-fechar>✕</button></div>
+    <p style="font-size:13px;color:var(--texto-suave);margin:0 0 10px;">Digite só as medidas <b>em metros</b> (ex.: 6,50). Salas que você deixar em branco não são cadastradas. A área e a capacidade são calculadas sozinhas.</p>
+    <div id="msg-lote"></div>
+    <div style="display:grid;grid-template-columns:minmax(90px,1.2fr) 1fr 1fr 1.3fr;gap:6px;align-items:center;font-size:12px;font-weight:600;margin-bottom:4px;"><span>Sala</span><span>Largura (m)</span><span>Compr. (m)</span><span>Etapa</span></div>
+    ${NOMES_SALAS_PADRAO.map((n, i) => jaTem.has(normNomeAM(n)) ? `<div style="font-size:13px;color:var(--texto-suave);margin:4px 0;">${esc(n)} — já cadastrada</div>` : `<div style="display:grid;grid-template-columns:minmax(90px,1.2fr) 1fr 1fr 1.3fr;gap:6px;align-items:center;margin-bottom:6px;" data-linha="${i}"><b style="font-size:13px;">${esc(n)}</b><input type="text" inputmode="decimal" data-l placeholder="0,00" /><input type="text" inputmode="decimal" data-c placeholder="0,00" /><select data-e><option value="fundamental">Fundamental/EJA</option><option value="infantil">Infantil</option></select></div>`).join('')}
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px;"><button type="button" class="botao secundario" data-fechar>Cancelar</button><button type="button" class="botao terracota" id="lote-salvar">Salvar salas</button></div></div>`;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+  modal.querySelector('#lote-salvar').addEventListener('click', async () => {
+    const msg = modal.querySelector('#msg-lote'); const novas = []; let erroMedida = null;
+    modal.querySelectorAll('[data-linha]').forEach(l => {
+      const lv = l.querySelector('[data-l]').value.trim(), cv = l.querySelector('[data-c]').value.trim();
+      if(!lv && !cv) return;
+      const w = metrosParaCm(lv), h = metrosParaCm(cv), nome = NOMES_SALAS_PADRAO[Number(l.dataset.linha)];
+      if(w < 100 || w > 5000 || h < 100 || h > 5000){ erroMedida = nome; return; }
+      novas.push({ nome, largura_cm: w, comprimento_cm: h, etapa: l.querySelector('[data-e]').value });
+    });
+    if(erroMedida){ msg.innerHTML = `<div class="msg-erro">Confira as medidas de ${esc(erroMedida)}: informe as duas, em metros, entre 1 e 50.</div>`; return; }
+    if(!novas.length){ msg.innerHTML = '<div class="msg-erro">Preencha as medidas de pelo menos uma sala.</div>'; return; }
+    const { error } = await supabase.from('salas').insert(novas);
+    if(error){ msg.innerHTML = `<div class="msg-erro">Erro ao salvar: ${esc(error.message)}</div>`; return; }
+    fechar(); aoSalvar();
+  });
+}
+
+function abrirModalElementoPlanta(elemento, aoSalvar){
+  const editando = !!elemento;
+  const modal = document.createElement('div'); modal.className = 'fundo-modal';
+  modal.innerHTML = `<div class="modal" style="max-width:420px;"><div class="modal-topo"><h3>${editando ? 'Editar espaço' : 'Novo espaço na planta'}</h3><button data-fechar>✕</button></div>
+    <div id="msg-el"></div>
+    <div class="campo"><label>Nome</label><input type="text" id="el-nome" maxlength="40" placeholder="Ex.: Corredor, Pátio, Banheiro, Secretaria" value="${esc(elemento?.nome || '')}" /></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"><div class="campo"><label>Largura (m)</label><input type="text" id="el-w" inputmode="decimal" value="${elemento ? String(elemento.largura_cm / 100).replace('.', ',') : ''}" /></div><div class="campo"><label>Comprimento (m)</label><input type="text" id="el-h" inputmode="decimal" value="${elemento ? String(elemento.comprimento_cm / 100).replace('.', ',') : ''}" /></div></div>
+    <div class="campo"><label>Cor</label><input type="color" id="el-cor" value="${elemento?.cor || '#E5E7EB'}" style="width:60px;height:34px;padding:2px;" /></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">${editando ? '<button type="button" class="botao secundario" id="el-excluir" style="color:var(--erro);border-color:var(--erro);margin-right:auto;">Excluir</button>' : ''}<button type="button" class="botao secundario" data-fechar>Cancelar</button><button type="button" class="botao terracota" id="el-salvar">Salvar</button></div></div>`;
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+  modal.querySelector('#el-excluir')?.addEventListener('click', async () => {
+    if(!confirm('Excluir este espaço da planta?')) return;
+    const { error } = await supabase.from('planta_elementos').delete().eq('id', elemento.id);
+    if(error){ modal.querySelector('#msg-el').innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+    fechar(); aoSalvar();
+  });
+  modal.querySelector('#el-salvar').addEventListener('click', async () => {
+    const dados = { nome: modal.querySelector('#el-nome').value.trim(), largura_cm: metrosParaCm(modal.querySelector('#el-w').value), comprimento_cm: metrosParaCm(modal.querySelector('#el-h').value), cor: modal.querySelector('#el-cor').value };
+    if(!dados.nome || dados.largura_cm < 50 || dados.comprimento_cm < 50){ modal.querySelector('#msg-el').innerHTML = '<div class="msg-erro">Informe o nome e as medidas em metros (mínimo 0,5).</div>'; return; }
+    const { error } = editando ? await supabase.from('planta_elementos').update(dados).eq('id', elemento.id) : await supabase.from('planta_elementos').insert(dados);
+    if(error){ modal.querySelector('#msg-el').innerHTML = `<div class="msg-erro">${esc(error.message)}</div>`; return; }
+    fechar(); aoSalvar();
+  });
+}
+
+async function renderizarPlanta(area, salas, vinculos, ano, podeEditar, recarregar){
+  area.innerHTML = '<p style="padding:16px;color:var(--texto-suave);">Carregando a planta…</p>';
+  const [re, rc] = await Promise.all([supabase.from('planta_elementos').select('*').order('created_at'), supabase.from('planta_escola').select('*').eq('id', 1).maybeSingle()]);
+  if(re.error || rc.error){ area.innerHTML = `<div class="msg-erro">${esc((re.error || rc.error).message)}</div>`; return; }
+  const conf = rc.data || { imagem_path: null, img_x_cm: 0, img_y_cm: 0, img_largura_cm: 3000, opacidade: 0.5 };
+  let imgUrl = null, imgRazao = 0.7;
+  if(conf.imagem_path){
+    const { data: u } = await supabase.storage.from('planta-escola').createSignedUrl(conf.imagem_path, 3600);
+    imgUrl = u?.signedUrl || null;
+    if(imgUrl){ await new Promise(res => { const im = new Image(); im.onload = () => { imgRazao = im.naturalHeight / im.naturalWidth; res(); }; im.onerror = res; im.src = imgUrl; }); }
+  }
+  const turmaPorId = Object.fromEntries(ESTADO.turmas.map(t => [t.id, t]));
+  const turmasDaSala = (id, turno) => { const v = vinculos.find(x => x.sala_id === id && x.turno === turno && x.ano_letivo === ano); return v ? (turmaPorId[v.turma_id]?.nome || '') : ''; };
+  const itens = [
+    ...salas.map(x => ({ tipo: 'sala', id: x.id, nome: x.nome, w: x.largura_cm, h: x.comprimento_cm, x: x.planta_x_cm, y: x.planta_y_cm, rot: x.planta_rot || 0, etapa: x.etapa, area: Number(x.area_m2), cap: x.capacidade })),
+    ...(re.data || []).map(x => ({ tipo: 'elem', id: x.id, nome: x.nome, w: x.largura_cm, h: x.comprimento_cm, x: x.x_cm, y: x.y_cm, rot: x.rot || 0, cor: x.cor, raw: x }))];
+  const dim = (it) => it.rot === 90 ? [it.h, it.w] : [it.w, it.h];
+  // Posição inicial automática (em fileiras) para o que ainda não foi colocado na planta.
+  let cx = 0, cy = 0, linhaAlt = 0; const LARG_MAX = 4200;
+  itens.forEach(it => { if(it.x == null || it.y == null){ const [w, h] = dim(it); if(cx + w > LARG_MAX){ cx = 0; cy += linhaAlt + 100; linhaAlt = 0; } it.x = cx; it.y = cy; it.auto = true; cx += w + 100; linhaAlt = Math.max(linhaAlt, h); } });
+  const salvarItem = async (it) => {
+    if(it.tipo === 'sala') return supabase.from('salas').update({ planta_x_cm: Math.round(it.x), planta_y_cm: Math.round(it.y), planta_rot: it.rot }).eq('id', it.id);
+    return supabase.from('planta_elementos').update({ x_cm: Math.round(it.x), y_cm: Math.round(it.y), rot: it.rot }).eq('id', it.id);
+  };
+  const salvarConf = (campos) => supabase.from('planta_escola').upsert({ id: 1, ...conf, ...campos });
+  let sel = null, moverImagem = false;
+  const msgId = 'msg-planta';
+  const limites = () => {
+    let x0 = 0, y0 = 0, x1 = 2400, y1 = 1400;
+    itens.forEach(it => { const [w, h] = dim(it); x0 = Math.min(x0, it.x - 100); y0 = Math.min(y0, it.y - 100); x1 = Math.max(x1, it.x + w + 100); y1 = Math.max(y1, it.y + h + 100); });
+    if(imgUrl){ x0 = Math.min(x0, conf.img_x_cm); y0 = Math.min(y0, conf.img_y_cm); x1 = Math.max(x1, conf.img_x_cm + conf.img_largura_cm); y1 = Math.max(y1, conf.img_y_cm + conf.img_largura_cm * imgRazao); }
+    return { x0, y0, w: x1 - x0, h: y1 - y0 };
+  };
+  const desenhar = () => {
+    const L = limites();
+    const fs = Math.max(26, Math.min(44, L.w / 60));
+    const corSala = (it) => it.area < (SALA_AREA_MINIMA[it.etapa] || 25) ? '#FDE8E4' : (it.etapa === 'infantil' ? '#FFF3D6' : '#DCEBF8');
+    const g = itens.slice().sort((a, b) => (a.id === sel) - (b.id === sel)).map(it => {
+      const [w, h] = dim(it); const f = Math.max(22, Math.min(fs, w / 9));
+      const linhas = it.tipo === 'sala'
+        ? [`<tspan font-weight="700">${esc(it.nome)}</tspan>`, `${cmParaMetrosTexto(it.w)} × ${cmParaMetrosTexto(it.h)} m`, `${fmtM2(it.area)} m² · ${it.cap} est.`, turmasDaSala(it.id, 'MANHÃ') ? `M: ${esc(turmasDaSala(it.id, 'MANHÃ'))}` : '', turmasDaSala(it.id, 'TARDE') ? `T: ${esc(turmasDaSala(it.id, 'TARDE'))}` : '']
+        : [`<tspan font-weight="700">${esc(it.nome)}</tspan>`, `${cmParaMetrosTexto(it.w)} × ${cmParaMetrosTexto(it.h)} m`];
+      const txt = linhas.filter(Boolean).map((t, i) => `<text x="${w / 2}" y="${h / 2 + (i - (linhas.filter(Boolean).length - 1) / 2) * f * 1.25}" font-size="${f}" text-anchor="middle" dominant-baseline="middle" fill="#1f2937" pointer-events="none">${t}</text>`).join('');
+      return `<g data-item="${it.id}" transform="translate(${it.x},${it.y})" style="cursor:${podeEditar ? 'grab' : 'default'};"><rect width="${w}" height="${h}" fill="${it.tipo === 'sala' ? corSala(it) : it.cor}" stroke="${sel === it.id ? '#C2410C' : '#374151'}" stroke-width="${sel === it.id ? 9 : 4}" rx="6" />${txt}</g>`;
+    }).join('');
+    const img = imgUrl ? `<image href="${esc(imgUrl)}" x="${conf.img_x_cm}" y="${conf.img_y_cm}" width="${conf.img_largura_cm}" height="${conf.img_largura_cm * imgRazao}" opacity="${conf.opacidade}" preserveAspectRatio="none" data-fundo="1" style="${moverImagem ? 'cursor:move;' : 'pointer-events:none;'}" />` : '';
+    const s0 = Math.ceil(L.w / 1000);
+    area.querySelector('#planta-svg').innerHTML = `<svg id="svg-planta" viewBox="${L.x0} ${L.y0} ${L.w} ${L.h}" width="100%" style="display:block;touch-action:none;background:#fff;border:1px solid var(--borda);border-radius:8px;max-height:75vh;" xmlns="http://www.w3.org/2000/svg" font-family="Arial,Helvetica,sans-serif"><defs><pattern id="gr" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#eef0f3" stroke-width="2"/></pattern></defs><rect x="${L.x0}" y="${L.y0}" width="${L.w}" height="${L.h}" fill="url(#gr)"/>${img}${g}<g transform="translate(${L.x0 + 60},${L.y0 + L.h - 60})"><rect width="${1000}" height="14" fill="#374151"/><text x="0" y="-12" font-size="${fs * 0.8}" fill="#374151">10 m</text></g></svg>`;
+    ligarArraste();
+    const it = itens.find(x => x.id === sel);
+    area.querySelector('#planta-sel').innerHTML = it && podeEditar ? `<b>${esc(it.nome)}</b> selecionada: <button class="botao secundario pequeno" id="pl-girar" style="width:auto;">↻ Girar 90°</button> ${it.tipo === 'elem' ? '<button class="botao secundario pequeno" id="pl-editar-el" style="width:auto;">✏️ Editar espaço</button>' : ''}` : (podeEditar ? '<span style="color:var(--texto-suave);">Arraste as salas para o lugar certo. Toque numa sala para girar.</span>' : '');
+    area.querySelector('#pl-girar')?.addEventListener('click', async () => { it.rot = it.rot === 90 ? 0 : 90; desenhar(); await salvarItem(it); });
+    area.querySelector('#pl-editar-el')?.addEventListener('click', () => abrirModalElementoPlanta(it.raw, recarregar));
+  };
+  const ligarArraste = () => {
+    const svg = area.querySelector('#svg-planta'); if(!podeEditar) return;
+    const ponto = (e) => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+    let arr = null;
+    svg.addEventListener('pointerdown', (e) => {
+      const gi = e.target.closest('[data-item]'); const pt = ponto(e);
+      if(moverImagem && imgUrl){ arr = { img: true, dx: pt.x - conf.img_x_cm, dy: pt.y - conf.img_y_cm }; svg.setPointerCapture(e.pointerId); return; }
+      if(!gi){ if(sel){ sel = null; desenhar(); } return; }
+      const it = itens.find(x => x.id === gi.dataset.item);
+      const mudouSel = sel !== it.id; sel = it.id;
+      gi.parentNode.appendChild(gi); gi.querySelector('rect').setAttribute('stroke', '#C2410C'); gi.querySelector('rect').setAttribute('stroke-width', '9');
+      arr = { it, el: gi, dx: pt.x - it.x, dy: pt.y - it.y, moveu: false, mudouSel }; svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if(!arr) return; const pt = ponto(e);
+      if(arr.img){ conf.img_x_cm = Math.round(pt.x - arr.dx); conf.img_y_cm = Math.round(pt.y - arr.dy); const im = svg.querySelector('[data-fundo]'); im.setAttribute('x', conf.img_x_cm); im.setAttribute('y', conf.img_y_cm); return; }
+      let nx = Math.round((pt.x - arr.dx) / 10) * 10, ny = Math.round((pt.y - arr.dy) / 10) * 10;
+      const [w, h] = dim(arr.it);
+      itens.forEach(o => { if(o === arr.it) return; const [ow, oh] = dim(o);
+        [[o.x, nx], [o.x + ow, nx], [o.x - w, nx], [o.x + ow - w, nx]].forEach(([alvo]) => { if(Math.abs(alvo - nx) < 30) nx = alvo; });
+        [[o.y], [o.y + oh], [o.y - h], [o.y + oh - h]].forEach(([alvo]) => { if(Math.abs(alvo - ny) < 30) ny = alvo; }); });
+      if(nx !== arr.it.x || ny !== arr.it.y) arr.moveu = true;
+      arr.it.x = nx; arr.it.y = ny; arr.el.setAttribute('transform', `translate(${nx},${ny})`);
+    });
+    svg.addEventListener('pointerup', async () => {
+      if(!arr) return; const a = arr; arr = null;
+      if(a.img){ await salvarConf({ img_x_cm: conf.img_x_cm, img_y_cm: conf.img_y_cm }); return; }
+      if(a.moveu){
+        // Na primeira vez que alguém mexe, guarda a disposição inicial de todas as salas que ainda não tinham lugar.
+        const aSalvar = itens.filter(x => x === a.it || x.auto); itens.forEach(x => { x.auto = false; });
+        const rs = await Promise.all(aSalvar.map(salvarItem)); const falha = rs.find(r => r.error);
+        if(falha) area.querySelector('#' + msgId).innerHTML = `<div class="msg-erro">Não foi possível salvar a posição: ${esc(falha.error.message)}</div>`;
+      }
+      desenhar();
+    });
+  };
+  area.innerHTML = `
+    <div id="${msgId}"></div>
+    <div class="painel" style="padding:10px 14px;margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <span id="planta-sel" style="flex:1 1 260px;font-size:13px;"></span>
+      ${podeEditar ? `<button class="botao secundario pequeno" id="pl-novo-el" style="width:auto;">+ Espaço (corredor, pátio…)</button><button class="botao secundario pequeno" id="pl-img" style="width:auto;">🖼️ ${conf.imagem_path ? 'Trocar' : 'Usar'} imagem da planta</button>` : ''}
+      <button class="botao secundario pequeno" id="pl-imprimir" style="width:auto;">🖨️ Imprimir planta</button>
+    </div>
+    ${imgUrl && podeEditar ? `<div class="painel" style="padding:10px 14px;margin-bottom:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px;">
+      <b>Imagem de fundo:</b>
+      <label style="display:flex;gap:6px;align-items:center;">Largura real (m) <input type="text" id="pl-img-larg" inputmode="decimal" style="width:80px;" value="${String(conf.img_largura_cm / 100).replace('.', ',')}" /></label>
+      <label style="display:flex;gap:6px;align-items:center;">Transparência <input type="range" id="pl-img-op" min="0.1" max="1" step="0.05" value="${conf.opacidade}" /></label>
+      <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pl-img-mover" /> Mover a imagem</label>
+      <button class="botao secundario pequeno" id="pl-img-rem" style="width:auto;color:var(--erro);border-color:var(--erro);">Remover imagem</button></div>` : ''}
+    <div id="planta-svg"></div>
+    <p style="font-size:12px;color:var(--texto-suave);margin-top:8px;">As salas aparecem em escala, com as medidas cadastradas. Azul = Fundamental/EJA, amarelo = Infantil, vermelho claro = abaixo da área mínima. Salas encostam nas bordas das vizinhas ao arrastar.</p>`;
+  desenhar();
+  area.querySelector('#pl-novo-el')?.addEventListener('click', () => abrirModalElementoPlanta(null, recarregar));
+  area.querySelector('#pl-imprimir').addEventListener('click', () => {
+    const svg = area.querySelector('#svg-planta svg').cloneNode(true); svg.removeAttribute('style'); svg.setAttribute('width', '100%'); svg.setAttribute('height', '175mm');
+    const janela = window.open('', '_blank'); if(!janela){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'); return; }
+    janela.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><title>Planta da escola</title><style>@page{size:A4 landscape;margin:10mm;} body{margin:0;font-family:Arial,sans-serif;} h1{font-size:15px;margin:0 0 6px;} p{font-size:11px;margin:4px 0 0;}</style></head><body><h1>Escola Municipal Jaime Gonçalves Bold — Planta das salas (${ano})</h1>${svg.outerHTML}<p>Emitido em ${esc(formatarDataBR(hojeISO()))}. Medidas em metros; desenho em escala.</p><script>window.onload=function(){ setTimeout(function(){ window.print(); }, 500); };<\/script></body></html>`);
+    janela.document.close(); janela.focus();
+  });
+  area.querySelector('#pl-img')?.addEventListener('click', () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp';
+    inp.onchange = async () => {
+      const f = inp.files[0]; if(!f) return;
+      if(f.size > 8 * 1024 * 1024){ area.querySelector('#' + msgId).innerHTML = '<div class="msg-erro">A imagem passa de 8 MB. Reduza e tente de novo.</div>'; return; }
+      const path = `planta-${Date.now()}.${(f.name.split('.').pop() || 'png').toLowerCase()}`;
+      const up = await supabase.storage.from('planta-escola').upload(path, f, { contentType: f.type });
+      if(up.error){ area.querySelector('#' + msgId).innerHTML = `<div class="msg-erro">${esc(up.error.message)}</div>`; return; }
+      if(conf.imagem_path) await supabase.storage.from('planta-escola').remove([conf.imagem_path]);
+      const r = await salvarConf({ imagem_path: path });
+      if(r.error){ area.querySelector('#' + msgId).innerHTML = `<div class="msg-erro">${esc(r.error.message)}</div>`; return; }
+      recarregar();
+    };
+    inp.click();
+  });
+  area.querySelector('#pl-img-larg')?.addEventListener('change', async (e) => { const v = metrosParaCm(e.target.value); if(v < 500 || v > 20000) return; conf.img_largura_cm = v; await salvarConf({ img_largura_cm: v }); desenhar(); });
+  area.querySelector('#pl-img-op')?.addEventListener('input', (e) => { conf.opacidade = Number(e.target.value); const im = area.querySelector('[data-fundo]'); if(im) im.setAttribute('opacity', conf.opacidade); });
+  area.querySelector('#pl-img-op')?.addEventListener('change', () => salvarConf({ opacidade: conf.opacidade }));
+  area.querySelector('#pl-img-mover')?.addEventListener('change', (e) => { moverImagem = e.target.checked; desenhar(); });
+  area.querySelector('#pl-img-rem')?.addEventListener('click', async () => {
+    if(!confirm('Remover a imagem de fundo da planta? As salas continuam no lugar.')) return;
+    await supabase.storage.from('planta-escola').remove([conf.imagem_path]);
+    await salvarConf({ imagem_path: null }); recarregar();
+  });
+}
+
 async function renderizarSalas(el){
   const podeEditar = ['admin','secretaria'].includes(ESTADO.perfil.role);
   el.innerHTML = `<div class="painel"><p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Carregando…</p></div>`;
@@ -3794,24 +3994,31 @@ async function renderizarSalas(el){
     ? `<div class="painel" style="padding:12px 16px;margin-bottom:12px;font-size:13px;"><strong>Turmas de ${ano} sem sala:</strong> ${turmasSemSala.map(t => `${esc(t.nome)} (${esc((t.turno||'').toLowerCase())})`).join(' · ')}</div>`
     : (turmasAno.length ? `<div class="painel" style="padding:12px 16px;margin-bottom:12px;font-size:13px;">✅ Todas as turmas de ${ano} têm sala.</div>` : '');
 
+  const abaPlanta = ESTADO.salasAba === 'planta';
   el.innerHTML = `
     <div class="cabecalho-pagina">
       <div><h2>Salas de aula</h2><p>${salas.length} sala(s) cadastrada(s) · vínculo com as turmas de ${ano}</p></div>
-      <div style="display:flex;gap:10px;align-items:center;">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
         <select id="filtro-ano-salas" style="width:auto;">${anos.map(a => `<option value="${a}" ${a===ano?'selected':''}>${a}</option>`).join('')}</select>
-        ${podeEditar ? '<button class="botao terracota pequeno" id="btn-nova-sala">+ Nova sala</button>' : ''}
+        ${podeEditar ? '<button class="botao secundario pequeno" id="btn-salas-lote" style="width:auto;">Cadastrar várias (Sala 1 a 10 e AEE)</button><button class="botao terracota pequeno" id="btn-nova-sala">+ Nova sala</button>' : ''}
       </div>
     </div>
+    <div class="subtabs" style="margin-bottom:12px;"><button class="aba-cadastro ${abaPlanta ? '' : 'ativa'}" data-salas-aba="lista">Lista e turmas</button><button class="aba-cadastro ${abaPlanta ? 'ativa' : ''}" data-salas-aba="planta">🗺️ Planta da escola</button></div>
     <div id="msg-salas"></div>
-    ${aviso}
+    ${abaPlanta ? '<div id="planta-area"></div>' : `${aviso}
     <div class="painel"><div style="overflow-x:auto;">
       ${salas.length ? `<table><thead><tr><th>Sala</th><th>Largura × Comprimento (m)</th><th>Área</th><th>Capacidade</th><th>Turma da manhã</th><th>Turma da tarde</th>${podeEditar ? '<th class="col-acoes"></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhuma sala cadastrada ainda. Toque em “+ Nova sala”.</p>'}
     </div></div>
-    <p style="font-size:12px;color:var(--texto-suave);margin-top:10px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`;
+    <p style="font-size:12px;color:var(--texto-suave);margin-top:10px;">Capacidade = área ÷ espaço por estudante (Portaria SEEPA nº 166/2026: 1,5 m² na Educação Infantil e 1,0 m² no Ensino Fundamental). Sala mínima: 20 m² (Infantil) e 25 m² (Fundamental/EJA).</p>`}`;
 
   document.getElementById('filtro-ano-salas').addEventListener('change', (e) => { ESTADO.filtroAnoSala = Number(e.target.value); renderizarSalas(el); });
+  el.querySelectorAll('[data-salas-aba]').forEach(b => b.addEventListener('click', () => { ESTADO.salasAba = b.dataset.salasAba; renderizarSalas(el); }));
+  if(podeEditar){
+    document.getElementById('btn-nova-sala').addEventListener('click', () => abrirModalSala(null, () => renderizarSalas(el)));
+    document.getElementById('btn-salas-lote').addEventListener('click', () => abrirModalSalasEmLote(salas, () => renderizarSalas(el)));
+  }
+  if(abaPlanta){ renderizarPlanta(document.getElementById('planta-area'), salas, vinculos, ano, podeEditar, () => renderizarSalas(el)); return; }
   if(!podeEditar) return;
-  document.getElementById('btn-nova-sala').addEventListener('click', () => abrirModalSala(null, () => renderizarSalas(el)));
   el.querySelectorAll('[data-editar-sala]').forEach(b => b.addEventListener('click', () => abrirModalSala(salas.find(s => s.id === b.dataset.editarSala), () => renderizarSalas(el))));
   el.querySelectorAll('[data-excluir-sala]').forEach(b => b.addEventListener('click', async () => {
     const s = salas.find(x => x.id === b.dataset.excluirSala);
