@@ -2354,7 +2354,7 @@ const RESPONSAVEL_ROTULOS = { mae: 'Mãe', pai: 'Pai', responsavel: 'Responsáve
 
 // Cópia de segurança (só administrador): baixa as principais tabelas numa planilha, uma aba por tabela.
 const TABELAS_COPIA_SEGURANCA = ['alunos', 'responsaveis', 'aluno_responsavel', 'turmas', 'funcionarios', 'turma_professor_disciplina', 'salas', 'sala_turma', 'aee_estudantes', 'aee_horarios',
-  'matricula_documentos', 'renovacoes_matricula', 'frequencia', 'frequencia_funcionarios', 'ocorrencias_estudantes', 'conselho_classe', 'atas_conselho_classe', 'historico_escolar_anual', 'diario_notas', 'solicitacoes_documentos', 'ferias_funcionarios', 'arquivo_morto', 'dias_letivos', 'bimestres_periodo', 'agenda_eventos', 'informe_faltas_mensal'];
+  'matricula_documentos', 'renovacoes_matricula', 'frequencia', 'frequencia_funcionarios', 'ocorrencias_estudantes', 'conselho_classe', 'atas_conselho_classe', 'historico_escolar_anual', 'diario_notas', 'solicitacoes_documentos', 'ferias_funcionarios', 'arquivo_morto', 'dias_letivos', 'bimestres_periodo', 'agenda_eventos', 'informe_faltas_mensal', 'oficios', 'oficio_destinatarios', 'oficio_numeracao'];
 async function gerarCopiaSeguranca(btn){
   const msg = document.getElementById('msg-backup');
   btn.disabled = true; const rotulo = btn.textContent; btn.textContent = 'Gerando cópia…';
@@ -10782,12 +10782,316 @@ async function calcularPercentualFrequencia(alunoId, ano, mes){
   return Math.max(0, Math.round(((totalDias - totalFaltas) / totalDias) * 100));
 }
 
+// =====================================================================================
+// OFÍCIOS (Documentos › Ofícios): numeração automática por ano (editável), assinatura da
+// gestora/vice-gestor, setor de destino + responsável (cadastro próprio) e texto livre.
+// =====================================================================================
+const OFICIO_MODELOS = [
+  { id:'branco', nome:'Em branco', assunto:'', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente [DESCREVER O MOTIVO DO OFÍCIO].\n\nSem mais para o momento, reiteramos nossos votos de apreço.' },
+  { id:'solicitacao', nome:'Solicitação', assunto:'Solicitação de [O QUE SE SOLICITA]', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente solicitar [O QUE SE SOLICITA], [JUSTIFICATIVA].\n\nSem mais para o momento, reiteramos nossos votos de apreço.' },
+  { id:'transporte', nome:'Solicitação de transporte', assunto:'Solicitação de transporte', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente solicitar um transporte no dia [DATA] às [HORÁRIO] com saída na Escola Municipal Jaime Gonçalves Bold e destino para [LOCAL], com retorno à escola às [HORÁRIO]. Neste dia está programado [ATIVIDADE] com [Nº] estudantes.\n\nSem mais para o momento, reiteramos nossos votos de apreço.' },
+  { id:'material', nome:'Solicitação de material', assunto:'Solicitação de complementação de material', corpo:'Cumprimentando inicialmente com as cordiais saudações vimos pelo presente solicitar a complementação de [MATERIAL]:\n➢ [ANO/SÉRIE] – [QUANTIDADE];\n➢ [ANO/SÉRIE] – [QUANTIDADE].\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos.' },
+  { id:'permuta', nome:'Encaminhamento de frequência de permuta', assunto:'Encaminhamento de frequência de permuta', corpo:'Cumprimentando inicialmente com os cordiais saudações vimos pelo presente entregar a frequência do mês de [MÊS/ANO] do(a) professor(a) [NOME], matrícula Nº [MATRÍCULA] ([ORIGEM]) que está em permuta nesta rede de ensino.\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos.' },
+  { id:'devolucao', nome:'Devolução de professor', assunto:'Devolução de professor', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente informar que o(a) professor(a) [NOME], lotado(a) para substituir [PROFESSOR/TURMA] por um período de [Nº] dias, não compareceu à unidade escolar nos dias [DATAS]. [INFORMAR TENTATIVA DE CONTATO]. Logo, estamos colocando o(a) professor(a) à disposição desta secretaria.\n\nSem mais para o momento, reiteramos nossos votos de apreço.' },
+  { id:'ct_infrequencia', nome:'Conselho Tutelar — infrequência', assunto:'INFREQUÊNCIA ESCOLAR', corpo:'Cumprimentando inicialmente com os cordiais saudações vimos pelo presente informar que o(a) estudante [NOME], filho(a) de [PAI] e [MÃE], data de nascimento: [DATA], inscrito(a) no nº do CPF: [CPF], tendo como declaração de residência no ato de matrícula o endereço: [ENDEREÇO], apresenta um número significativo de infrequência escolar nos últimos meses:\n[MÊS]: [%]\n[MÊS]: [%]\n\nA escola já fez contato com os familiares para tratar a respeito da infrequência do(a) estudante, porém não ocorreu aumento dos índices de participação da rotina escolar, e por esta razão estamos informando ao órgão competente para as devidas providências.\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos.' },
+  { id:'ct_negligencia', nome:'Conselho Tutelar — negligência', assunto:'Negligência familiar', corpo:'Cumprimentando inicialmente com os cordiais saudações vimos pelo presente informar que o(a) estudante [NOME], filho(a) de [PAI] e [MÃE], data de nascimento: [DATA], inscrito(a) no nº do CPF: [CPF], tendo como declaração de residência no ato de matrícula o endereço: [ENDEREÇO]. [DESCREVER A SITUAÇÃO OBSERVADA PELA ESCOLA].\n\nSolicitamos deste conselho acompanhamento e auxílio para regularizar a situação do(a) estudante.\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos.' },
+  { id:'turma', nome:'Abertura / fechamento de turma', assunto:'[Abertura / Fechamento] de turma', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente informar que [DESCREVER A TURMA E O MOTIVO]. Logo, solicitamos [AUTORIZAÇÃO / PROVIDÊNCIA].\n\nSem mais para o momento, reiteramos nossos votos de apreço.' },
+  { id:'terceirizado', nome:'Remanejamento de terceirizado', assunto:'SOLICITAÇÃO DE REMANEJAMENTO', corpo:'Cumprimentando inicialmente com os cordiais saudações vimos pelo presente solicitar o remanejamento do(a) funcionário(a) [NOME] desta unidade de ensino devido a [MOTIVO].\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos e aguardamos devolutiva da empresa.' },
+  { id:'informacao', nome:'Informação sobre dia letivo / expediente', assunto:'INFORMAÇÃO SOBRE O DIA [DATA]', corpo:'Cumprimentando inicialmente com as cordiais saudações vimos pelo presente informar que no dia [DATA] ocorreu expediente [integralmente / parcialmente] nos [dois turnos] de trabalho com atividades pedagógicas. Ressaltamos que foram feitos registros no diário de classe, comprovando a frequência e as atividades realizadas.\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos.' },
+  { id:'resposta', nome:'Resposta a procedimento / órgão externo', assunto:'RESPOSTA AO PROCEDIMENTO Nº [NÚMERO]', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente responder a solicitação feita em [DATA] em resposta ao procedimento de nº [NÚMERO], referente a [ASSUNTO]. [INFORMAÇÕES DA ESCOLA].\n\nSem mais para o momento, reiteramos nossos votos de apreço.' },
+  { id:'tabela', nome:'Com tabela (vagas, professores…)', assunto:'[ASSUNTO]', corpo:'Cumprimentando inicialmente com cordiais saudações vimos pelo presente [DESCREVER].\n\n| TURMA | TURNO | VAGAS |\n| [TURMA] | [TURNO] | [Nº] |\n| [TURMA] | [TURNO] | [Nº] |\n\nSem mais nos colocamos a disposição para eventuais esclarecimentos.' },
+];
+const OFICIO_MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const oficioDataExtenso = (iso) => { const [a, m, d] = iso.split('-'); return `${d} de ${OFICIO_MESES[Number(m) - 1]} de ${a}`; };
+const oficioNumFmt = (n) => String(n).padStart(2, '0');
+
+// quem pode assinar: gestor(a) e vice-gestor(a) cadastrados em Funcionários
+function oficioAssinantes(){
+  const lista = (ESTADO.funcionarios || []).filter(f => f.ativo && /gestor|vice/i.test(f.funcao || ''));
+  return lista.map(f => {
+    const fem = /^f/i.test(f.sexo || '');
+    const vice = /vice/i.test(f.funcao || '');
+    const cargo = vice ? 'Vice-Gestor' + (fem ? 'a' : '') : (fem ? 'Gestora' : 'Gestor');
+    const mat = (f.matricula || '').replace(/^(\d+)(\d{3})$/, '$1.$2');
+    return { id: f.id, nome: (f.nome || '').toLowerCase().replace(/(^|\s)(\S)/g, (m0, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Dos|Das)\b/g, x => x.toLowerCase()), cargo, matricula: mat, portaria: vice ? '' : '3326/2025' };
+  });
+}
+
+function oficioCorpoHtml(texto){
+  const linhas = (texto || '').replace(/\r/g, '').split('\n');
+  const out = []; let tabela = [];
+  const fechaTabela = () => {
+    if(!tabela.length) return;
+    out.push('<table class="of-tab">' + tabela.map((l, i) => '<tr>' + l.split('|').slice(1, l.trim().endsWith('|') ? -1 : undefined).map(c => `<${i === 0 ? 'th' : 'td'}>${esc(c.trim())}</${i === 0 ? 'th' : 'td'}>`).join('') + '</tr>').join('') + '</table>');
+    tabela = [];
+  };
+  linhas.forEach(l => {
+    if(l.trim().startsWith('|')){ tabela.push(l.trim()); return; }
+    fechaTabela();
+    if(!l.trim()) return;
+    out.push(/^\s*[➢•\-]\s/.test(l) ? `<p class="of-item">${esc(l.trim())}</p>` : `<p class="of-p">${esc(l.trim())}</p>`);
+  });
+  fechaTabela();
+  return out.join('');
+}
+function oficioHtml(o){
+  const dest = (o.destinatario || '').split('\n').filter(x => x.trim()).map(x => esc(x.trim())).join('<br>');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Ofício ${oficioNumFmt(o.numero)}-${o.ano}</title><style>
+    @page{size:A4 portrait;margin:14mm 20mm 14mm 20mm}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;line-height:1.45}
+    .marca{position:fixed;left:50%;top:50%;width:150mm;height:150mm;margin:-75mm 0 0 -75mm;background:url(${LOGO_ESCOLA_URL}) center/contain no-repeat;opacity:.07;z-index:-1}
+    .cab{text-align:center;line-height:1.35}
+    .cab img{height:24mm;width:auto}
+    .cab .l1{font-size:12pt}.cab .esc{font-size:16pt;font-weight:700;margin:1mm 0}.cab .end{font-size:9.5pt}
+    .num{margin-top:9mm}
+    .data{text-align:right;margin-top:4mm}
+    .dest{margin-top:6mm;font-weight:700}
+    .assunto{font-weight:700;margin-top:1mm}
+    .corpo{margin-top:6mm;text-align:justify}
+    .of-p{margin:0 0 3mm;text-indent:12mm}
+    .of-item{margin:0 0 1.5mm 14mm}
+    table.of-tab{margin:3mm auto 4mm;border-collapse:collapse;min-width:70%}
+    table.of-tab th,table.of-tab td{border:1px solid #000;padding:1mm 3mm;text-align:center;font-size:11pt}
+    table.of-tab th{background:#eee}
+    .assin{margin-top:16mm;text-align:center;page-break-inside:avoid;line-height:1.3}
+    .assin .tr{width:80mm;border-top:1px solid #000;margin:0 auto 1mm}
+  </style></head><body>
+    <div class="marca"></div>
+    <div class="cab"><img src="${LOGO_PREFEITURA_URL}" alt=""><div class="l1">PREFEITURA DO MUNICÍPIO DO PAULISTA</div><div class="l1">SECRETARIA DE EDUCAÇÃO</div><div class="esc">Escola Municipal Jaime Gonçalves Bold</div>
+      <div class="end">Rua Marechal Hermes, 108 – Vila Torres Galvão, CEP: 53403-450 – Paulista/PE<br>Fone: (81) 99531-0566 – CNPJ: 01933733/0001-41<br>Código INEP: 26116847 E-mail: jaime.gon.bol@edu.paulista.pe.gov.br</div></div>
+    <div class="num">Ofício de nº ${oficioNumFmt(o.numero)}/${o.ano}</div>
+    <div class="data">Paulista, ${oficioDataExtenso(o.data)}.</div>
+    <div class="dest">${dest}${dest ? '<br>' : ''}Assunto: ${esc(o.assunto)}</div>
+    <div class="corpo">${oficioCorpoHtml(o.corpo)}</div>
+    <div class="assin"><div class="tr"></div>${esc(o.assinante_nome)}<br>${esc(o.assinante_cargo)}${o.assinante_matricula ? ' – Matrícula: ' + esc(o.assinante_matricula) : ''}${o.assinante_portaria ? '<br>Portaria de nº ' + esc(o.assinante_portaria) : ''}</div>
+  </body></html>`;
+}
+function oficioImprimir(o){
+  if(/\[[^\]]+\]/.test((o.corpo || '') + (o.assunto || ''))){
+    if(!confirm('O texto ainda tem trechos entre [colchetes] para preencher. Imprimir mesmo assim?')) return;
+  }
+  const w = window.open('', '_blank');
+  if(!w){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+  w.document.write(oficioHtml(o).replace('</body>', '<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body>'));
+  w.document.close();
+}
+
+async function oficioProximoNumero(ano){
+  const [a, b] = await Promise.all([
+    supabase.from('oficios').select('numero').eq('ano', ano).order('numero', { ascending: false }).limit(1),
+    supabase.from('oficio_numeracao').select('ultimo_numero').eq('ano', ano).maybeSingle(),
+  ]);
+  return Math.max(a.data?.[0]?.numero || 0, b.data?.ultimo_numero || 0) + 1;
+}
+
+async function renderizarOficios(el){
+  if(!ESTADO.oficioAno) ESTADO.oficioAno = new Date().getFullYear();
+  el.innerHTML = '<p style="padding:16px;color:var(--texto-suave);">Carregando…</p>';
+  const { data, error } = await supabase.from('oficios').select('*').eq('ano', ESTADO.oficioAno).order('numero', { ascending: false });
+  if(error){ el.innerHTML = `<div class="msg-erro">Erro ao carregar os ofícios: ${esc(error.message)}</div>`; return; }
+  const prox = await oficioProximoNumero(ESTADO.oficioAno);
+  const linhas = (data || []).map(o => `<tr>
+    <td style="white-space:nowrap;"><b>${oficioNumFmt(o.numero)}/${o.ano}</b></td>
+    <td style="white-space:nowrap;">${formatarDataBR(o.data)}</td>
+    <td>${esc((o.destinatario || '').split('\n').filter(Boolean).slice(0, 2).join(' · '))}</td>
+    <td>${esc(o.assunto)}</td>
+    <td class="col-acoes" style="white-space:nowrap;"><button class="btn-icone" data-of-imp="${o.id}" title="Imprimir">🖨️</button><button class="btn-icone" data-of-edit="${o.id}" title="Editar">✏️</button><button class="btn-icone" data-of-dup="${o.id}" title="Duplicar como novo ofício">📋</button><button class="btn-icone perigo" data-of-del="${o.id}" title="Excluir">🗑️</button></td></tr>`).join('');
+  el.innerHTML = `
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="campo" style="margin:0;"><label>Ano</label>${seletorAnoHTML('of-ano', ESTADO.oficioAno)}</div>
+      <span style="font-size:12.5px;color:var(--texto-suave);flex:1;min-width:180px;">Próximo número: <b>${oficioNumFmt(prox)}/${ESTADO.oficioAno}</b></span>
+      <button class="botao secundario pequeno" id="of-setores" style="width:auto;">🏢 Setores e responsáveis</button>
+      <button class="botao terracota pequeno" id="of-novo" style="width:auto;">+ Novo ofício</button>
+    </div>
+    <div id="of-msg"></div>
+    <div class="painel">${linhas ? `<table><thead><tr><th>Nº</th><th>Data</th><th>Para</th><th>Assunto</th><th class="col-acoes"></th></tr></thead><tbody>${linhas}</tbody></table>` : '<p style="padding:16px;color:var(--texto-suave);font-size:13.5px;">Nenhum ofício feito pelo sistema neste ano ainda. Toque em “+ Novo ofício”.</p>'}</div>
+    <p style="font-size:12px;color:var(--texto-suave);margin-top:8px;">A numeração segue a sequência do ano e recomeça no 01 a cada ano. Os ofícios feitos antes do sistema (em 2026, até o nº 107) não aparecem aqui. Você pode trocar o número ao criar ou editar.</p>`;
+  document.getElementById('of-ano').addEventListener('change', (e) => { ESTADO.oficioAno = Number(e.target.value); renderizarOficios(el); });
+  document.getElementById('of-novo').addEventListener('click', () => abrirEditorOficio(null, () => renderizarOficios(el)));
+  document.getElementById('of-setores').addEventListener('click', () => abrirSetoresOficio());
+  const achar = (id) => data.find(o => o.id === id);
+  el.querySelectorAll('[data-of-imp]').forEach(b => b.addEventListener('click', () => oficioImprimir(achar(b.dataset.ofImp))));
+  el.querySelectorAll('[data-of-edit]').forEach(b => b.addEventListener('click', () => abrirEditorOficio(achar(b.dataset.ofEdit), () => renderizarOficios(el))));
+  el.querySelectorAll('[data-of-dup]').forEach(b => b.addEventListener('click', () => abrirEditorOficio(Object.assign({}, achar(b.dataset.ofDup), { id: null, numero: null, data: hojeISO(), duplicado: true }), () => renderizarOficios(el))));
+  el.querySelectorAll('[data-of-del]').forEach(b => b.addEventListener('click', async () => {
+    const o = achar(b.dataset.ofDel);
+    if(!confirm(`Excluir o ofício ${oficioNumFmt(o.numero)}/${o.ano}? O número dele não será reaproveitado automaticamente.`)) return;
+    const { data: del, error: err } = await supabase.from('oficios').delete().eq('id', o.id).select('id');
+    if(err || !del || !del.length){ document.getElementById('of-msg').innerHTML = `<div class="msg-erro">Não foi possível excluir${err ? ': ' + esc(err.message) : ' (sem permissão)'}.</div>`; return; }
+    renderizarOficios(el);
+  }));
+}
+
+async function abrirEditorOficio(oficio, aoSalvar){
+  const novo = !oficio || !oficio.id;
+  const assinantes = oficioAssinantes();
+  const { data: dests } = await supabase.from('oficio_destinatarios').select('*').eq('ativo', true).order('setor').order('responsavel');
+  const destinatarios = dests || [];
+  const setores = [...new Set(destinatarios.map(d => d.setor))];
+  const o = oficio || {};
+  const dataIni = o.data || hojeISO();
+  const anoIni = Number(dataIni.slice(0, 4));
+  let numeroManual = false;
+  const nomeAss = (a) => `${a.nome} — ${a.cargo}`;
+  const assAtualIdx = Math.max(0, assinantes.findIndex(a => a.nome === o.assinante_nome));
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  modal.innerHTML = `
+    <div class="modal" style="max-width:860px;width:96vw;max-height:94vh;overflow-y:auto;">
+      <div class="modal-topo"><h3>${novo ? 'Novo ofício' : 'Editar ofício ' + oficioNumFmt(o.numero) + '/' + o.ano}</h3><button data-fechar>✕</button></div>
+      <div id="of-ed-msg"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+        <div class="campo"><label>Nº do ofício (automático, pode editar)</label><input type="number" id="of-num" min="1" value="${o.numero || ''}"></div>
+        <div class="campo"><label>Data</label><input type="date" id="of-data" value="${dataIni}"></div>
+        <div class="campo"><label>Assina</label><select id="of-ass">${assinantes.map((a, i) => `<option value="${i}" ${i === assAtualIdx ? 'selected' : ''}>${esc(nomeAss(a))}</option>`).join('')}</select></div>
+        <div class="campo"><label>Portaria (se houver)</label><input type="text" id="of-port" value="${esc(novo || o.duplicado ? (assinantes[assAtualIdx]?.portaria || '') : (o.assinante_portaria || ''))}"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+        <div class="campo"><label>Setor / órgão de destino</label><select id="of-setor"><option value="">— escolher —</option>${setores.map(s => `<option value="${esc(s)}" ${o.setor === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+        <div class="campo"><label>Responsável pelo setor</label><select id="of-resp"><option value="">— escolher o setor —</option></select></div>
+      </div>
+      <div class="campo"><label>Destinatário (como sai no ofício — pode editar)</label><textarea id="of-dest" rows="3">${esc(o.destinatario || '')}</textarea></div>
+      <div class="campo"><label>Começar de um modelo</label><select id="of-modelo"><option value="">— escolher (opcional) —</option>${OFICIO_MODELOS.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</select></div>
+      <div class="campo"><label>Assunto</label><input type="text" id="of-assunto" maxlength="200" value="${esc(o.assunto || '')}"></div>
+      <div class="campo"><label>Texto do ofício</label><textarea id="of-corpo" rows="11" style="font-family:inherit;">${esc(o.corpo || '')}</textarea>
+        <div style="font-size:11.5px;color:var(--texto-suave);margin-top:3px;">Linha em branco = novo parágrafo. Linhas começando com ➢ viram lista. Para tabela, use linhas com barras: <code>| TURMA | TURNO | VAGAS |</code> (a primeira linha é o cabeçalho).</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="botao terracota pequeno" id="of-salvar" style="width:auto;">💾 Salvar</button>
+        <button class="botao secundario pequeno" id="of-salvar-imp" style="width:auto;">🖨️ Salvar e imprimir</button>
+        <button class="botao secundario pequeno" id="of-cancelar" style="width:auto;">Cancelar</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  const q = (s) => modal.querySelector(s);
+  const fechar = () => modal.remove();
+  modal.addEventListener('click', (e) => { if(e.target === modal || e.target.closest('[data-fechar]')) fechar(); });
+  q('#of-cancelar').addEventListener('click', fechar);
+
+  const montarResp = (setor, escolherId) => {
+    const rs = destinatarios.filter(d => d.setor === setor);
+    q('#of-resp').innerHTML = rs.length ? rs.map(d => `<option value="${d.id}">${esc(d.responsavel || '(sem responsável — usar só o setor)')}${d.cargo_setor && d.responsavel ? ' — ' + esc(d.cargo_setor) : ''}</option>`).join('') : '<option value="">— escolher o setor —</option>';
+    if(escolherId) q('#of-resp').value = escolherId;
+  };
+  const preencherDest = () => {
+    const d = destinatarios.find(x => x.id === q('#of-resp').value);
+    if(!d) return;
+    q('#of-dest').value = [d.orgao_linha, d.responsavel ? `${d.tratamento ? d.tratamento + ' ' : ''}${d.responsavel}` : '', d.cargo_setor].filter(Boolean).join('\n');
+  };
+  if(o.setor){ montarResp(o.setor); }
+  q('#of-setor').addEventListener('change', () => { montarResp(q('#of-setor').value); preencherDest(); });
+  q('#of-resp').addEventListener('change', preencherDest);
+  q('#of-ass').addEventListener('change', () => { q('#of-port').value = assinantes[Number(q('#of-ass').value)]?.portaria || ''; });
+  q('#of-modelo').addEventListener('change', () => {
+    const m = OFICIO_MODELOS.find(x => x.id === q('#of-modelo').value); if(!m) return;
+    if(q('#of-corpo').value.trim() && !confirm('Trocar o texto atual pelo modelo escolhido?')){ q('#of-modelo').value = ''; return; }
+    q('#of-assunto').value = m.assunto; q('#of-corpo').value = m.corpo;
+  });
+
+  // número automático: acompanha o ano da data enquanto você não digitar outro
+  const sugerirNumero = async () => {
+    if(!novo) return;
+    const ano = Number((q('#of-data').value || dataIni).slice(0, 4));
+    if(!numeroManual) q('#of-num').value = await oficioProximoNumero(ano);
+  };
+  q('#of-num').addEventListener('input', () => { numeroManual = true; });
+  q('#of-data').addEventListener('change', sugerirNumero);
+  if(novo) await sugerirNumero();
+
+  async function salvar(imprimir){
+    const msg = q('#of-ed-msg'); msg.innerHTML = '';
+    const ass = assinantes[Number(q('#of-ass').value)];
+    if(!ass){ msg.innerHTML = '<div class="msg-erro">Cadastre a gestora ou o vice-gestor em Funcionários para poder assinar.</div>'; return; }
+    const data = q('#of-data').value;
+    if(!data){ msg.innerHTML = '<div class="msg-erro">Informe a data.</div>'; return; }
+    if(!q('#of-assunto').value.trim()){ msg.innerHTML = '<div class="msg-erro">Informe o assunto.</div>'; return; }
+    const ano = Number(data.slice(0, 4));
+    let numero = Number(q('#of-num').value);
+    if(!numero || numero < 1){ msg.innerHTML = '<div class="msg-erro">Informe o número do ofício.</div>'; return; }
+    const reg = {
+      ano, numero, data,
+      destinatario: q('#of-dest').value.trim(), assunto: q('#of-assunto').value.trim(), corpo: q('#of-corpo').value.trim(),
+      assinante_nome: ass.nome, assinante_cargo: ass.cargo, assinante_matricula: ass.matricula || null, assinante_portaria: q('#of-port').value.trim() || null,
+      setor: q('#of-setor').value || null, atualizado_em: new Date().toISOString(),
+    };
+    let r;
+    if(novo){
+      reg.criado_por = ESTADO.perfil.id;
+      r = await supabase.from('oficios').insert(reg).select('*').single();
+      if(r.error && /duplicate|unique/i.test(r.error.message) && !numeroManual){
+        reg.numero = await oficioProximoNumero(ano); r = await supabase.from('oficios').insert(reg).select('*').single();
+      }
+    } else {
+      r = await supabase.from('oficios').update(reg).eq('id', o.id).select('*').single();
+    }
+    if(r.error){
+      msg.innerHTML = `<div class="msg-erro">${/duplicate|unique/i.test(r.error.message) ? `Já existe o ofício nº ${oficioNumFmt(numero)}/${ano}. Escolha outro número.` : 'Não foi possível salvar: ' + esc(r.error.message)}</div>`;
+      return;
+    }
+    fechar();
+    if(aoSalvar) aoSalvar();
+    if(imprimir) oficioImprimir(r.data);
+  }
+  q('#of-salvar').addEventListener('click', () => salvar(false));
+  q('#of-salvar-imp').addEventListener('click', () => salvar(true));
+}
+
+// Cadastro dos setores de destino e seus responsáveis
+async function abrirSetoresOficio(){
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+  async function desenhar(){
+    const { data, error } = await supabase.from('oficio_destinatarios').select('*').order('setor').order('responsavel');
+    const lista = data || [];
+    modal.innerHTML = `
+      <div class="modal" style="max-width:980px;width:96vw;max-height:94vh;overflow-y:auto;">
+        <div class="modal-topo"><h3>🏢 Setores e responsáveis</h3><button data-fechar>✕</button></div>
+        <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 8px;">Cada linha é um responsável de um setor. O mesmo setor pode ter mais de um responsável. O que você preencher aqui sai no “destinatário” do ofício.</p>
+        <div id="st-msg">${error ? `<div class="msg-erro">${esc(error.message)}</div>` : ''}</div>
+        <div style="overflow-x:auto;"><table style="width:100%;font-size:12.5px;"><thead><tr><th>Setor / órgão</th><th>Linha de cima (ex.: A secretaria…)</th><th>Tratamento</th><th>Responsável</th><th>Cargo / setor (linha de baixo)</th><th></th></tr></thead>
+        <tbody>${lista.map(d => `<tr data-id="${d.id}">
+          <td><input type="text" data-k="setor" value="${esc(d.setor)}" style="min-width:150px"></td>
+          <td><input type="text" data-k="orgao_linha" value="${esc(d.orgao_linha || '')}" style="min-width:170px"></td>
+          <td><input type="text" data-k="tratamento" value="${esc(d.tratamento || '')}" style="width:70px" placeholder="A Sr.ª"></td>
+          <td><input type="text" data-k="responsavel" value="${esc(d.responsavel || '')}" style="min-width:150px"></td>
+          <td><input type="text" data-k="cargo_setor" value="${esc(d.cargo_setor || '')}" style="min-width:170px"></td>
+          <td style="white-space:nowrap;"><button class="btn-icone" data-salvar="${d.id}" title="Salvar esta linha">💾</button><button class="btn-icone perigo" data-excluir="${d.id}" title="Excluir">🗑️</button></td></tr>`).join('')}
+          <tr data-id="novo"><td><input type="text" data-k="setor" placeholder="+ Novo setor" style="min-width:150px"></td><td><input type="text" data-k="orgao_linha" style="min-width:170px"></td><td><input type="text" data-k="tratamento" style="width:70px"></td><td><input type="text" data-k="responsavel" style="min-width:150px"></td><td><input type="text" data-k="cargo_setor" style="min-width:170px"></td><td><button class="btn-icone" data-salvar="novo" title="Adicionar">➕</button></td></tr>
+        </tbody></table></div>
+      </div>`;
+  }
+  await desenhar();
+  modal.addEventListener('click', async (e) => {
+    if(e.target === modal || e.target.closest('[data-fechar]')){ fechar(); return; }
+    const msg = modal.querySelector('#st-msg');
+    const sv = e.target.closest('[data-salvar]');
+    if(sv){
+      const tr = sv.closest('tr'); const reg = {};
+      tr.querySelectorAll('input[data-k]').forEach(i => { reg[i.dataset.k] = i.value.trim() || null; });
+      if(!reg.setor){ msg.innerHTML = '<div class="msg-erro">Informe o nome do setor.</div>'; return; }
+      const r = sv.dataset.salvar === 'novo' ? await supabase.from('oficio_destinatarios').insert(reg).select('id') : await supabase.from('oficio_destinatarios').update(reg).eq('id', sv.dataset.salvar).select('id');
+      if(r.error || !r.data || !r.data.length){ msg.innerHTML = `<div class="msg-erro">Não foi possível salvar${r.error ? ': ' + esc(r.error.message) : ''}.</div>`; return; }
+      await desenhar(); modal.querySelector('#st-msg').innerHTML = '<div class="msg-ok">Salvo.</div>';
+    }
+    const ex = e.target.closest('[data-excluir]');
+    if(ex){
+      if(!confirm('Excluir este responsável? Os ofícios já feitos não mudam.')) return;
+      const r = await supabase.from('oficio_destinatarios').delete().eq('id', ex.dataset.excluir).select('id');
+      if(r.error || !r.data || !r.data.length){ msg.innerHTML = `<div class="msg-erro">Não foi possível excluir.</div>`; return; }
+      await desenhar();
+    }
+  });
+}
+
 function renderizarDocumentos(el){
   const abas = [
     { id:'solicitacoes', label:'Solicitações' },
     { id:'declaracoes', label:'Declarações' },
     { id:'historico_escolar', label:'Histórico Escolar' },
     { id:'ficha_notas', label:'Ficha Individual das Notas' },
+    ...(['admin','secretaria'].includes(ESTADO.perfil.role) ? [{ id:'oficios', label:'Ofícios' }] : []),
   ];
   const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subDocumentos===a.id?'ativa':''}" data-aba="${a.id}">${a.label}</button>`).join('');
   el.innerHTML = `
@@ -10801,6 +11105,7 @@ function renderizarDocumentos(el){
   if(ESTADO.subDocumentos === 'historico_escolar') renderizarHistoricoEscolar(alvo);
   else if(ESTADO.subDocumentos === 'solicitacoes') renderizarSolicitacoes(alvo);
   else if(ESTADO.subDocumentos === 'ficha_notas') renderizarFichaNotas(alvo);
+  else if(ESTADO.subDocumentos === 'oficios' && ['admin','secretaria'].includes(ESTADO.perfil.role)) renderizarOficios(alvo);
   else renderizarDeclaracoes(alvo);
 }
 
