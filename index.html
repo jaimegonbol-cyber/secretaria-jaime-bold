@@ -6773,6 +6773,253 @@ async function carregarStatusFrequenciaHoje(){
   else { btn.classList.add('status-laranja'); btn.title = `Frequência de hoje incompleta (${qtd} de ${aplicaveis.length})`; }
 }
 
+// =====================================================================================
+// INFORME DE FALTAS PARA A SECRETARIA DE EDUCAÇÃO (5 folhas mensais, preenchidas pela frequência)
+// =====================================================================================
+const INFORME_FOLHAS = [
+  { id:'infantil', rotulo:'Educação Infantil', t1:'INFORME QUANTITATIVO TOTAL (DIAS) DE AUSÊNCIA DOS PROFESSORES', t2:'EDUCAÇÃO INFANTIL' },
+  { id:'iniciais', rotulo:'Anos Iniciais', t1:'INFORME QUANTITATIVO TOTAL (DIAS) DE AUSÊNCIA DOS PROFESSORES', t2:'ENSINO FUNDAMENTAL DOS ANOS INICIAIS' },
+  { id:'finais', rotulo:'Anos Finais', t1:'INFORME QUANTITATIVO TOTAL (DIAS) DE AUSÊNCIA DOS PROFESSORES', t2:'ENSINO FUNDAMENTAL DOS ANOS FINAIS' },
+  { id:'especial', rotulo:'Educação Especial', t1:'INFORME QUANTITATIVO TOTAL (DIAS) DE AUSÊNCIA DOS PROFESSORES', t2:'EDUCAÇÃO ESPECIAL' },
+  { id:'outros', rotulo:'Outros cargos', t1:'INFORME QUANTITATIVO TOTAL (DIAS) DE AUSÊNCIA DE SERVIDORES', t2:'EFETIVOS OUTROS CARGOS' },
+];
+const INFORME_MESES = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+
+// em qual folha o funcionário entra (null = não entra automaticamente)
+function informeFolhaDoFuncionario(f){
+  const fn = (f.funcao || '').toLowerCase();
+  if(fn.includes('professor')){
+    const e = (f.ensino || '').toUpperCase();
+    if(e.includes('AEE') || e.includes('ESPECIAL')) return 'especial';
+    if(e.includes('INFANTIL')) return 'infantil';
+    if(e.includes('FINAIS')) return 'finais';
+    if(e.includes('INICIAIS')) return 'iniciais';
+    return f.categoria === 'anos_finais' ? 'finais' : 'iniciais';
+  }
+  return f.vinculo === 'efetivo_estatutario' ? 'outros' : null;
+}
+function informeRotuloFuncao(f){
+  const fem = /^f/i.test(f.sexo || '');
+  const fn = (f.funcao || '').toLowerCase();
+  if(fn.includes('vice')) return 'VICE';
+  if(fn.includes('gestor')) return fem ? 'GESTORA' : 'GESTOR';
+  if(fn.includes('secret')) return fem ? 'SECRETÁRIA' : 'SECRETÁRIO';
+  if(fn.includes('orientador')) return fem ? 'ORIENTADORA' : 'ORIENTADOR';
+  if(fn.includes('coordena')) return fem ? 'COORDENADORA' : 'COORDENADOR';
+  return (f.funcao || '').replace(/\(a\)|\(o\)/gi, '').toUpperCase().trim();
+}
+const informeDoisDigitos = (n) => n > 0 ? String(n).padStart(2, '0') : '';
+const informeNaoVazio = (s) => (s || '').trim();
+
+// último dia útil do mês (não é sábado, domingo nem feriado)
+function informeUltimoDiaUtil(ano, mes, feriadosSet){
+  for(let d = new Date(ano, mes, 0).getDate(); d >= 1; d--){
+    const dt = new Date(ano, mes - 1, d), dow = dt.getDay();
+    const iso = `${ano}-${String(mes).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    if(dow !== 0 && dow !== 6 && !feriadosSet.has(iso)) return iso;
+  }
+  return `${ano}-${String(mes).padStart(2,'0')}-01`;
+}
+
+// Conta, para um funcionário, os dias úteis do mês de cada tipo de ausência.
+function informeCalcularLinha(f, registros, ano, mes, feriadosSet, folhaId){
+  const c = { just:0, injust:0, licmed:0, licmat:0, outros:0 };
+  const obs = [];
+  const addObs = (t) => { if(t && !obs.includes(t)) obs.push(t); };
+  registros.forEach(r => {
+    const [a, m, d] = r.data.split('-').map(Number);
+    if(a !== ano || m !== mes) return;
+    const dow = new Date(a, m - 1, d).getDay();
+    const util = dow !== 0 && dow !== 6 && !feriadosSet.has(r.data);
+    const tp = r.tipo_justificativa;
+    if(r.status === 'falta'){ if(util) c.injust++; return; }
+    if(r.status === 'licenca'){ addObs('LICENÇA'); return; }
+    if(r.status !== 'falta_justificada') return;
+    if(tp === 'atestado_medico' || tp === 'atestado'){ if(util) c.just++; addObs('ATM'); }
+    else if(tp === 'declaracao'){ if(util) c.just++; addObs('DM'); }
+    else if(tp === 'tre'){ if(util) c.outros++; addObs('TRE'); }
+    else if(tp === 'licenca_medica'){ if(util) c.licmed++; addObs('LICENÇA MÉDICA'); }
+    else if(tp === 'licenca_premio'){ addObs('LICENÇA PRÊMIO'); }
+    else if(tp === 'licenca_curso'){ addObs('AFASTAMENTO PARA CURSO'); }
+    // Formação e Assembleia não são ausência: ficam fora da folha
+  });
+  // afastamento longo cadastrado no próprio funcionário (Cadastro › Funcionário › Situação)
+  if(f.afastamento_tipo){
+    const ini = `${ano}-${String(mes).padStart(2,'0')}-01`, fim = `${ano}-${String(mes).padStart(2,'0')}-${String(new Date(ano, mes, 0).getDate()).padStart(2,'0')}`;
+    const sobrepoe = (!f.afastamento_inicio || f.afastamento_inicio <= fim) && (!f.afastamento_fim || f.afastamento_fim >= ini);
+    if(sobrepoe) addObs(f.afastamento_tipo === 'licenca_medica' ? 'LICENÇA MÉDICA' : f.afastamento_tipo === 'licenca_curso' ? 'AFASTAMENTO PARA CURSO' : 'LICENÇA');
+  }
+  const nome = (f.nome || '').toUpperCase().trim() + (folhaId === 'outros' ? ` (${informeRotuloFuncao(f)})` : '');
+  return {
+    fid: f.id, mat: informeNaoVazio(f.matricula), nome,
+    ch: f.carga_horaria ? String(f.carga_horaria) : '',
+    just: informeDoisDigitos(c.just), injust: informeDoisDigitos(c.injust),
+    licmed: informeDoisDigitos(c.licmed), licmat: informeDoisDigitos(c.licmat), outros: informeDoisDigitos(c.outros),
+    obs: obs.join(' / '),
+  };
+}
+
+const INFORME_CSS = `
+  @page{size:A4 landscape;margin:8mm}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000}
+  .pagina{width:100%;height:193mm;position:relative;page-break-after:always;overflow:hidden}
+  .pagina:last-child{page-break-after:auto}
+  .org{text-align:center;font-weight:700;font-size:9px;line-height:1.35;margin-bottom:1mm}
+  .faixa{background:#d9d9d9;display:flex;align-items:center;gap:4mm;padding:1.2mm 4mm;margin-bottom:2mm}
+  .faixa img{height:15mm;width:auto}
+  .faixa .tit{flex:1;text-align:center;font-weight:700;font-size:13px;line-height:1.35}
+  .linha-escola{display:flex;justify-content:space-between;font-weight:700;font-size:9px;margin-bottom:1.5mm}
+  table.inf{width:100%;border-collapse:collapse;table-layout:fixed}
+  table.inf th,table.inf td{border:1px solid #000;font-size:9.5px;padding:0 1.5mm;overflow:hidden;white-space:nowrap}
+  table.inf th{font-size:7.5px;font-weight:700;text-align:center;background:#fff;height:11mm;white-space:normal;line-height:1.15}
+  table.inf td.c{text-align:center}
+  table.inf td.o{text-align:center;font-size:9px}
+  .nota{font-size:7px;font-weight:700;margin:1mm 0 0}
+  .assin{position:absolute;left:0;right:0;bottom:6mm;text-align:center;font-size:10px;line-height:1.35}
+  .assin .tr{width:80mm;border-top:1px solid #000;margin:0 auto 0.5mm}
+  .data-doc{position:absolute;right:0;bottom:0;font-size:9px}
+`;
+function informeHtmlFolha(folha, linhas, mes, ano, dataDocISO, logo){
+  const total = Math.max(linhas.length, 18);
+  const hLinha = Math.min(6.4, 112 / total);
+  const corpo = [];
+  for(let i = 0; i < total; i++){
+    const r = linhas[i];
+    corpo.push(`<tr style="height:${hLinha.toFixed(2)}mm"><td class="c">${r ? esc(r.mat) : ''}</td><td>${r ? esc(r.nome) : ''}</td><td class="c">${r ? esc(r.ch) : ''}</td><td class="c">${r ? esc(r.just) : ''}</td><td class="c">${r ? esc(r.injust) : ''}</td><td class="c">${r ? esc(r.licmed) : ''}</td><td class="c">${r ? esc(r.licmat) : ''}</td><td class="c">${r ? esc(r.outros) : ''}</td><td class="o">${r ? esc(r.obs) : ''}</td></tr>`);
+  }
+  return `<section class="pagina">
+    <div class="org">PREFEITURA DA CIDADE DO PAULISTA<br>SECRETARIA DE EDUCAÇÃO<br>GERÊNCIA DE PESSOAL</div>
+    <div class="faixa"><img src="${logo}" alt=""><div class="tit">${esc(folha.t1)}<br>${esc(folha.t2)}</div></div>
+    <div class="linha-escola"><span>ESCOLA: JAIME GONÇALVES BOLD</span><span>REFERENTE AO MÊS: ${INFORME_MESES[mes - 1]}/${ano}</span></div>
+    <table class="inf"><colgroup><col style="width:6%"><col style="width:33%"><col style="width:6%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:8%"><col style="width:14%"></colgroup>
+      <thead><tr><th>MAT</th><th>NOME</th><th>*CH</th><th>FALTAS JUSTIFICADAS</th><th>FALTAS INJUSTIFICADAS</th><th>AFASTAMENTOS LEGAIS/LICENÇA MÉDICA</th><th>AFASTAMENTOS LEGAIS/LICENÇA MATERNIDADE-PATERNIDADE</th><th>AFASTAMENTOS LEGAIS/OUTROS</th><th>OBSERVAÇÃO***</th></tr></thead>
+      <tbody>${corpo.join('')}</tbody></table>
+    <p class="nota">*CARGA HORÁRIA - **HORÁRIO DE ENTRADA E SAÍDA E/OU OUTROS</p>
+    <div class="assin"><div class="tr"></div>Rosineide de Araújo Santos Vieira<br>Gestora – Matrícula: 11.206<br>Portaria de nº 3326/2025</div>
+    <div class="data-doc">${formatarDataBR(dataDocISO)}</div>
+  </section>`;
+}
+function informeDocumento(folhas, estado, logo){
+  const [ano, mes] = [estado.ano, estado.mes];
+  return folhas.map(f => informeHtmlFolha(f, estado.linhas[f.id] || [], mes, ano, estado.dataDoc, logo)).join('');
+}
+function informeImprimir(ids, estado){
+  const folhas = INFORME_FOLHAS.filter(f => ids.includes(f.id));
+  const w = window.open('', '_blank');
+  if(!w){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Informe de faltas ${INFORME_MESES[estado.mes-1]}/${estado.ano}</title><style>${INFORME_CSS}</style></head><body>${informeDocumento(folhas, estado, LOGO_PREFEITURA_URL)}<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body></html>`);
+  w.document.close();
+}
+// carrega o mês e monta as linhas de cada folha
+async function informeCarregar(estado){
+  const { ano, mes } = estado;
+  const ini = `${ano}-${String(mes).padStart(2,'0')}-01`;
+  const fim = `${ano}-${String(mes).padStart(2,'0')}-${String(new Date(ano, mes, 0).getDate()).padStart(2,'0')}`;
+  const [rr, rf] = await Promise.all([
+    supabase.from('frequencia_funcionarios').select('funcionario_id, data, status, tipo_justificativa').gte('data', ini).lte('data', fim).range(0, 4999),
+    supabase.from('feriados').select('data').gte('data', ini).lte('data', fim),
+  ]);
+  if(rr.error) throw rr.error;
+  const feriados = new Set((rf.data || []).map(x => x.data));
+  FERIADOS_NACIONAIS_FIXOS.concat(FERIADOS_MUNICIPAIS_FIXOS).forEach(([m, d]) => { if(m === mes) feriados.add(`${ano}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`); });
+  const porFunc = {};
+  (rr.data || []).forEach(r => { (porFunc[r.funcionario_id] = porFunc[r.funcionario_id] || []).push(r); });
+  const linhas = {}; INFORME_FOLHAS.forEach(f => { linhas[f.id] = []; });
+  (ESTADO.funcionarios || []).filter(f => f.ativo).forEach(f => {
+    const folha = informeFolhaDoFuncionario(f);
+    if(folha) linhas[folha].push(informeCalcularLinha(f, porFunc[f.id] || [], ano, mes, feriados, folha));
+  });
+  Object.values(linhas).forEach(l => l.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')));
+  estado.linhas = linhas;
+  estado.feriados = feriados;
+  estado.porFunc = porFunc;
+  estado.dataDoc = informeUltimoDiaUtil(ano, mes, feriados);
+}
+
+async function abrirInformeFaltasSecretaria(){
+  const hoje = new Date();
+  const estado = { ano: hoje.getFullYear(), mes: hoje.getMonth() + 1, aba: 'infantil', linhas: {}, dataDoc: '' };
+  const modal = document.createElement('div');
+  modal.className = 'fundo-modal';
+  document.body.appendChild(modal);
+  const fechar = () => modal.remove();
+
+  async function atualizar(){
+    modal.querySelector('#inf-corpo').innerHTML = '<p style="padding:16px;color:var(--texto-suave);">Carregando…</p>';
+    try { await informeCarregar(estado); } catch(e){ modal.querySelector('#inf-corpo').innerHTML = `<div class="msg-erro">Erro ao carregar: ${esc(e.message)}</div>`; return; }
+    modal.querySelector('#inf-data').value = estado.dataDoc;
+    desenhar();
+  }
+  function desenhar(){
+    const folha = INFORME_FOLHAS.find(f => f.id === estado.aba);
+    const linhas = estado.linhas[folha.id];
+    const usados = new Set(linhas.map(l => l.fid));
+    const candidatos = (ESTADO.funcionarios || []).filter(f => f.ativo && !usados.has(f.id)).sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+    const inp = (i, c, v, w) => `<input type="text" data-i="${i}" data-c="${c}" value="${esc(v)}" style="width:${w};padding:2px 4px;font-size:12.5px;text-align:center;">`;
+    modal.querySelector('#inf-abas').innerHTML = INFORME_FOLHAS.map(f => `<button class="aba-cadastro ${f.id === estado.aba ? 'ativa' : ''}" data-aba="${f.id}">${f.rotulo} (${estado.linhas[f.id].length})</button>`).join('');
+    modal.querySelector('#inf-corpo').innerHTML = `
+      <div style="overflow-x:auto;"><table class="tabela-inf-edit" style="width:100%;font-size:12.5px;">
+        <thead><tr><th>Mat.</th><th>Nome</th><th>CH</th><th title="ATM, DM">Just.</th><th>Injust.</th><th>Lic. médica</th><th>Mat./Pat.</th><th title="TRE e outros">Outros</th><th>Observação</th><th></th></tr></thead>
+        <tbody>${linhas.length ? linhas.map((r, i) => `<tr>
+          <td>${inp(i,'mat',r.mat,'62px')}</td>
+          <td style="min-width:230px;"><b>${esc(r.nome)}</b></td>
+          <td>${inp(i,'ch',r.ch,'46px')}</td><td>${inp(i,'just',r.just,'38px')}</td><td>${inp(i,'injust',r.injust,'38px')}</td>
+          <td>${inp(i,'licmed',r.licmed,'38px')}</td><td>${inp(i,'licmat',r.licmat,'38px')}</td><td>${inp(i,'outros',r.outros,'38px')}</td>
+          <td>${inp(i,'obs',r.obs,'190px').replace('text-align:center','text-align:left')}</td>
+          <td><button class="btn-icone perigo" data-rem="${i}" title="Tirar desta folha">✕</button></td></tr>`).join('') : '<tr><td colspan="10" style="padding:14px;color:var(--texto-suave);">Nenhum servidor nesta folha.</td></tr>'}</tbody></table></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+        <select id="inf-add" style="width:auto;max-width:320px;"><option value="">+ Incluir outro servidor nesta folha…</option>${candidatos.map(f => `<option value="${f.id}">${esc(f.nome)}${f.funcao ? ' — ' + esc(f.funcao) : ''}</option>`).join('')}</select>
+      </div>`;
+  }
+
+  modal.innerHTML = `
+    <div class="modal" style="max-width:1080px;width:96vw;max-height:94vh;overflow-y:auto;">
+      <div class="modal-topo"><h3>📄 Informe de faltas — Secretaria de Educação</h3><button data-fechar>✕</button></div>
+      <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 10px;">As folhas saem preenchidas com a frequência dos funcionários: <b>ATM</b> e <b>DM</b> em “Faltas justificadas”, <b>falta</b> em “Injustificadas”, <b>licença médica</b> na própria coluna, <b>TRE</b> em “Outros”, e licenças prêmio/curso na observação. Só contam dias úteis. Confira e corrija se precisar antes de imprimir.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+        <div class="campo" style="margin:0;"><label>Mês</label><select id="inf-mes">${INFORME_MESES.map((m, i) => `<option value="${i + 1}" ${i + 1 === estado.mes ? 'selected' : ''}>${m.charAt(0) + m.slice(1).toLowerCase()}</option>`).join('')}</select></div>
+        <div class="campo" style="margin:0;"><label>Ano</label>${seletorAnoHTML('inf-ano', estado.ano)}</div>
+        <div class="campo" style="margin:0;"><label>Data do documento (último dia útil)</label><input type="date" id="inf-data"></div>
+        <button class="botao secundario pequeno" id="inf-recarregar" style="width:auto;">🔄 Recarregar da frequência</button>
+      </div>
+      <div class="subtabs" id="inf-abas" style="margin-bottom:10px;"></div>
+      <div id="inf-corpo"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+        <button class="botao terracota pequeno" id="inf-imp-uma" style="width:auto;">🖨️ Imprimir esta folha</button>
+        <button class="botao terracota pequeno" id="inf-imp-todas" style="width:auto;">🖨️ Imprimir as 5 folhas</button>
+      </div>
+    </div>`;
+  modal.addEventListener('click', (e) => {
+    if(e.target === modal || e.target.closest('[data-fechar]')) { fechar(); return; }
+    const aba = e.target.closest('[data-aba]'); if(aba){ estado.aba = aba.dataset.aba; desenhar(); return; }
+    const rem = e.target.closest('[data-rem]'); if(rem){ estado.linhas[estado.aba].splice(Number(rem.dataset.rem), 1); desenhar(); return; }
+  });
+  modal.addEventListener('input', (e) => {
+    const t = e.target;
+    if(t.dataset && t.dataset.c) estado.linhas[estado.aba][Number(t.dataset.i)][t.dataset.c] = t.value;
+    if(t.id === 'inf-data') estado.dataDoc = t.value;
+  });
+  modal.addEventListener('change', (e) => {
+    const t = e.target;
+    if(t.id === 'inf-mes'){ estado.mes = Number(t.value); atualizar(); }
+    if(t.id === 'inf-ano'){ estado.ano = Number(t.value); atualizar(); }
+    if(t.id === 'inf-add' && t.value){
+      const f = (ESTADO.funcionarios || []).find(x => x.id === t.value);
+      if(f){
+        const linha = informeCalcularLinha(f, estado.porFunc[f.id] || [], estado.ano, estado.mes, estado.feriados, estado.aba);
+        estado.linhas[estado.aba].push(linha);
+        estado.linhas[estado.aba].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      }
+      desenhar();
+    }
+  });
+  modal.querySelector('#inf-recarregar').addEventListener('click', atualizar);
+  modal.querySelector('#inf-imp-uma').addEventListener('click', () => informeImprimir([estado.aba], estado));
+  modal.querySelector('#inf-imp-todas').addEventListener('click', () => informeImprimir(INFORME_FOLHAS.map(f => f.id), estado));
+  await atualizar();
+}
+
 function renderizarFrequenciaFuncionarios(el){
   const ativos = ESTADO.funcionarios.filter(f => f.ativo).length;
   el.innerHTML = `
@@ -6784,6 +7031,7 @@ function renderizarFrequenciaFuncionarios(el){
         ${['admin','coordenacao'].includes(ESTADO.perfil.role) ? `<button class="botao secundario pequeno" id="btn-local-escola" style="width:auto;">📍 Local da escola</button>` : ''}
         <button class="botao secundario pequeno" id="btn-relatorio-freq-func" style="width:auto;">Relatório do dia</button>
         <button class="botao secundario pequeno" id="btn-relatorio-mensal-freq-func" style="width:auto;">Relatório mensal</button>
+        ${['admin','secretaria'].includes(ESTADO.perfil.role) ? '<button class="botao terracota pequeno" id="btn-informe-faltas" style="width:auto;">📄 Informe de faltas (Secretaria de Educação)</button>' : ''}
       </div>
     </div>
     <div class="painel">
@@ -6804,6 +7052,7 @@ function renderizarFrequenciaFuncionarios(el){
   if(btnLocalEscola) btnLocalEscola.addEventListener('click', () => abrirModalLocalEscola());
   document.getElementById('btn-relatorio-freq-func').addEventListener('click', () => gerarRelatorioFrequenciaFuncionarios());
   document.getElementById('btn-relatorio-mensal-freq-func').addEventListener('click', () => gerarRelatorioMensalFrequenciaFuncionarios());
+  const btnInforme = document.getElementById('btn-informe-faltas'); if(btnInforme) btnInforme.addEventListener('click', () => abrirInformeFaltasSecretaria());
   criarSeletorData('freq-func-data', ESTADO.freqFuncData, (novaData) => { ESTADO.freqFuncData = novaData; carregarFrequenciaFuncionariosDia(el); }, { statusDiasFn: statusDiasFuncionarios });
 
   carregarFrequenciaFuncionariosDia(el);
