@@ -884,6 +884,7 @@ function rotuloVinculo(v){
 }
 const CATEGORIAS_FUNCIONARIO = [
   ['administrativo', 'Administrativo'],
+  ['educacao_infantil', 'Educação Infantil'],
   ['anos_iniciais', 'Anos Iniciais'],
   ['anos_finais', 'Anos Finais'],
 ];
@@ -6794,7 +6795,7 @@ function informeFolhaDoFuncionario(f){
     if(e.includes('INFANTIL')) return 'infantil';
     if(e.includes('FINAIS')) return 'finais';
     if(e.includes('INICIAIS')) return 'iniciais';
-    return f.categoria === 'anos_finais' ? 'finais' : 'iniciais';
+    return f.categoria === 'anos_finais' ? 'finais' : f.categoria === 'educacao_infantil' ? 'infantil' : 'iniciais';
   }
   return f.vinculo === 'efetivo_estatutario' ? 'outros' : null;
 }
