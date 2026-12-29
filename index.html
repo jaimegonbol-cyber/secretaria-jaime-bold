@@ -2354,7 +2354,7 @@ const RESPONSAVEL_ROTULOS = { mae: 'Mãe', pai: 'Pai', responsavel: 'Responsáve
 
 // Cópia de segurança (só administrador): baixa as principais tabelas numa planilha, uma aba por tabela.
 const TABELAS_COPIA_SEGURANCA = ['alunos', 'responsaveis', 'aluno_responsavel', 'turmas', 'funcionarios', 'turma_professor_disciplina', 'salas', 'sala_turma', 'aee_estudantes', 'aee_horarios',
-  'matricula_documentos', 'renovacoes_matricula', 'frequencia', 'frequencia_funcionarios', 'ocorrencias_estudantes', 'conselho_classe', 'atas_conselho_classe', 'historico_escolar_anual', 'diario_notas', 'solicitacoes_documentos', 'ferias_funcionarios', 'arquivo_morto', 'dias_letivos', 'bimestres_periodo', 'agenda_eventos'];
+  'matricula_documentos', 'renovacoes_matricula', 'frequencia', 'frequencia_funcionarios', 'ocorrencias_estudantes', 'conselho_classe', 'atas_conselho_classe', 'historico_escolar_anual', 'diario_notas', 'solicitacoes_documentos', 'ferias_funcionarios', 'arquivo_morto', 'dias_letivos', 'bimestres_periodo', 'agenda_eventos', 'informe_faltas_mensal'];
 async function gerarCopiaSeguranca(btn){
   const msg = document.getElementById('msg-backup');
   btn.disabled = true; const rotulo = btn.textContent; btn.textContent = 'Gerando cópia…';
@@ -6913,7 +6913,7 @@ function informeImprimir(ids, estado){
   w.document.close();
 }
 // carrega o mês e monta as linhas de cada folha
-async function informeCarregar(estado){
+async function informeCarregar(estado, usarSalvo){
   const { ano, mes } = estado;
   const ini = `${ano}-${String(mes).padStart(2,'0')}-01`;
   const fim = `${ano}-${String(mes).padStart(2,'0')}-${String(new Date(ano, mes, 0).getDate()).padStart(2,'0')}`;
@@ -6936,6 +6936,22 @@ async function informeCarregar(estado){
   estado.feriados = feriados;
   estado.porFunc = porFunc;
   estado.dataDoc = informeUltimoDiaUtil(ano, mes, feriados);
+  estado.salvoEm = null;
+  if(usarSalvo){
+    const { data: salvos } = await supabase.from('informe_faltas_mensal').select('folha, linhas, data_documento, salvo_em').eq('ano', ano).eq('mes', mes);
+    if(salvos && salvos.length){
+      salvos.forEach(x => { if(linhas[x.folha]) linhas[x.folha] = x.linhas || []; });
+      const d = salvos.find(x => x.data_documento);
+      if(d) estado.dataDoc = d.data_documento;
+      estado.salvoEm = salvos.map(x => x.salvo_em).sort().pop();
+    }
+  }
+}
+async function informeSalvar(estado){
+  const registros = INFORME_FOLHAS.map(f => ({ ano: estado.ano, mes: estado.mes, folha: f.id, linhas: estado.linhas[f.id] || [], data_documento: estado.dataDoc || null, salvo_por: ESTADO.perfil.id, salvo_em: new Date().toISOString() }));
+  const { error } = await supabase.from('informe_faltas_mensal').upsert(registros, { onConflict: 'ano,mes,folha' });
+  if(error) throw error;
+  estado.salvoEm = registros[0].salvo_em;
 }
 
 async function abrirInformeFaltasSecretaria(){
@@ -6946,10 +6962,16 @@ async function abrirInformeFaltasSecretaria(){
   document.body.appendChild(modal);
   const fechar = () => modal.remove();
 
-  async function atualizar(){
+  function mostrarSituacao(){
+    const el = modal.querySelector('#inf-situacao');
+    el.innerHTML = estado.salvoEm ? `✅ Salvo em ${new Date(estado.salvoEm).toLocaleString('pt-BR')}. O que você corrigir só fica guardado ao tocar em “Salvar”.` : 'Ainda não salvo para este mês. Toque em “Salvar” para guardar.';
+    el.style.color = estado.salvoEm ? '#1F6B39' : '#9A5B12';
+  }
+  async function atualizar(usarSalvo = true){
     modal.querySelector('#inf-corpo').innerHTML = '<p style="padding:16px;color:var(--texto-suave);">Carregando…</p>';
-    try { await informeCarregar(estado); } catch(e){ modal.querySelector('#inf-corpo').innerHTML = `<div class="msg-erro">Erro ao carregar: ${esc(e.message)}</div>`; return; }
+    try { await informeCarregar(estado, usarSalvo); } catch(e){ modal.querySelector('#inf-corpo').innerHTML = `<div class="msg-erro">Erro ao carregar: ${esc(e.message)}</div>`; return; }
     modal.querySelector('#inf-data').value = estado.dataDoc;
+    mostrarSituacao();
     desenhar();
   }
   function desenhar(){
@@ -6982,11 +7004,14 @@ async function abrirInformeFaltasSecretaria(){
         <div class="campo" style="margin:0;"><label>Mês</label><select id="inf-mes">${INFORME_MESES.map((m, i) => `<option value="${i + 1}" ${i + 1 === estado.mes ? 'selected' : ''}>${m.charAt(0) + m.slice(1).toLowerCase()}</option>`).join('')}</select></div>
         <div class="campo" style="margin:0;"><label>Ano</label>${seletorAnoHTML('inf-ano', estado.ano)}</div>
         <div class="campo" style="margin:0;"><label>Data do documento (último dia útil)</label><input type="date" id="inf-data"></div>
-        <button class="botao secundario pequeno" id="inf-recarregar" style="width:auto;">🔄 Recarregar da frequência</button>
+        <button class="botao secundario pequeno" id="inf-recarregar" style="width:auto;" title="Descarta o que foi salvo e refaz a folha com a frequência atual">🔄 Refazer pela frequência</button>
       </div>
+      <p id="inf-situacao" style="font-size:12.5px;font-weight:600;margin:0 0 8px;"></p>
+      <div id="inf-msg"></div>
       <div class="subtabs" id="inf-abas" style="margin-bottom:10px;"></div>
       <div id="inf-corpo"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+        <button class="botao pequeno" id="inf-salvar" style="width:auto;background:#1F6B39;color:#fff;">💾 Salvar este mês</button>
         <button class="botao terracota pequeno" id="inf-imp-uma" style="width:auto;">🖨️ Imprimir esta folha</button>
         <button class="botao terracota pequeno" id="inf-imp-todas" style="width:auto;">🖨️ Imprimir as 5 folhas</button>
       </div>
@@ -7003,8 +7028,8 @@ async function abrirInformeFaltasSecretaria(){
   });
   modal.addEventListener('change', (e) => {
     const t = e.target;
-    if(t.id === 'inf-mes'){ estado.mes = Number(t.value); atualizar(); }
-    if(t.id === 'inf-ano'){ estado.ano = Number(t.value); atualizar(); }
+    if(t.id === 'inf-mes'){ estado.mes = Number(t.value); atualizar(true); }
+    if(t.id === 'inf-ano'){ estado.ano = Number(t.value); atualizar(true); }
     if(t.id === 'inf-add' && t.value){
       const f = (ESTADO.funcionarios || []).find(x => x.id === t.value);
       if(f){
@@ -7015,10 +7040,26 @@ async function abrirInformeFaltasSecretaria(){
       desenhar();
     }
   });
-  modal.querySelector('#inf-recarregar').addEventListener('click', atualizar);
-  modal.querySelector('#inf-imp-uma').addEventListener('click', () => informeImprimir([estado.aba], estado));
-  modal.querySelector('#inf-imp-todas').addEventListener('click', () => informeImprimir(INFORME_FOLHAS.map(f => f.id), estado));
-  await atualizar();
+  const salvar = async (silencioso) => {
+    const msg = modal.querySelector('#inf-msg');
+    try { await informeSalvar(estado); mostrarSituacao(); if(!silencioso) msg.innerHTML = '<div class="msg-ok" style="margin-bottom:8px;">Salvo! Ao abrir este mês de novo, as folhas voltam como estão aqui.</div>'; }
+    catch(e){ msg.innerHTML = `<div class="msg-erro">Não foi possível salvar: ${esc(e.message)}</div>`; return false; }
+    return true;
+  };
+  modal.querySelector('#inf-salvar').addEventListener('click', () => salvar(false));
+  modal.querySelector('#inf-recarregar').addEventListener('click', () => {
+    (async () => {
+      if(estado.salvoEm){
+        if(!confirm('Isso descarta a versão salva e as correções feitas, e refaz as folhas com a frequência atual. Continuar?')) return;
+        const { error } = await supabase.from('informe_faltas_mensal').delete().eq('ano', estado.ano).eq('mes', estado.mes);
+        if(error){ modal.querySelector('#inf-msg').innerHTML = `<div class="msg-erro">Não foi possível descartar a versão salva: ${esc(error.message)}</div>`; return; }
+      }
+      atualizar(false);
+    })();
+  });
+  modal.querySelector('#inf-imp-uma').addEventListener('click', async () => { await salvar(true); informeImprimir([estado.aba], estado); });
+  modal.querySelector('#inf-imp-todas').addEventListener('click', async () => { await salvar(true); informeImprimir(INFORME_FOLHAS.map(f => f.id), estado); });
+  await atualizar(true);
 }
 
 function renderizarFrequenciaFuncionarios(el){
