@@ -11091,7 +11091,7 @@ function renderizarDocumentos(el){
     { id:'declaracoes', label:'Declarações' },
     { id:'historico_escolar', label:'Histórico Escolar' },
     { id:'ficha_notas', label:'Ficha Individual das Notas' },
-    ...(['admin','secretaria'].includes(ESTADO.perfil.role) ? [{ id:'oficios', label:'Ofícios' }] : []),
+    ...(ESTADO.perfil.role === 'admin' ? [{ id:'oficios', label:'Ofícios' }] : []),
   ];
   const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subDocumentos===a.id?'ativa':''}" data-aba="${a.id}">${a.label}</button>`).join('');
   el.innerHTML = `
@@ -11105,7 +11105,7 @@ function renderizarDocumentos(el){
   if(ESTADO.subDocumentos === 'historico_escolar') renderizarHistoricoEscolar(alvo);
   else if(ESTADO.subDocumentos === 'solicitacoes') renderizarSolicitacoes(alvo);
   else if(ESTADO.subDocumentos === 'ficha_notas') renderizarFichaNotas(alvo);
-  else if(ESTADO.subDocumentos === 'oficios' && ['admin','secretaria'].includes(ESTADO.perfil.role)) renderizarOficios(alvo);
+  else if(ESTADO.subDocumentos === 'oficios' && ESTADO.perfil.role === 'admin') renderizarOficios(alvo);
   else renderizarDeclaracoes(alvo);
 }
 
