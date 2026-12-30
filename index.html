@@ -10951,10 +10951,10 @@ async function abrirEditorOficio(oficio, aoSalvar){
         <div class="campo"><label>Setor / órgão de destino</label><select id="of-setor"><option value="">— escolher —</option>${setores.map(s => `<option value="${esc(s)}" ${o.setor === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
         <div class="campo"><label>Responsável pelo setor</label><select id="of-resp"><option value="">— escolher o setor —</option></select></div>
       </div>
-      <div class="campo"><label>Destinatário (como sai no ofício — pode editar)</label><textarea id="of-dest" rows="3">${esc(o.destinatario || '')}</textarea></div>
+      <div class="campo"><label>Destinatário (como sai no ofício — pode editar)</label><textarea id="of-dest" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;">${esc(o.destinatario || '')}</textarea></div>
       <div class="campo"><label>Começar de um modelo</label><select id="of-modelo"><option value="">— escolher (opcional) —</option>${OFICIO_MODELOS.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</select></div>
       <div class="campo"><label>Assunto</label><input type="text" id="of-assunto" maxlength="200" value="${esc(o.assunto || '')}"></div>
-      <div class="campo"><label>Texto do ofício</label><textarea id="of-corpo" rows="11" style="font-family:inherit;">${esc(o.corpo || '')}</textarea>
+      <div class="campo"><label>Texto do ofício</label><textarea id="of-corpo" rows="14" style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;font-size:14px;line-height:1.5;padding:10px 12px;">${esc(o.corpo || '')}</textarea>
         <div style="font-size:11.5px;color:var(--texto-suave);margin-top:3px;">Linha em branco = novo parágrafo. Linhas começando com ➢ viram lista. Para tabela, use linhas com barras: <code>| TURMA | TURNO | VAGAS |</code> (a primeira linha é o cabeçalho).</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
         <button class="botao terracota pequeno" id="of-salvar" style="width:auto;">💾 Salvar</button>
