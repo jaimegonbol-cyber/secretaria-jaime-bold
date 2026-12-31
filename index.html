@@ -10951,10 +10951,10 @@ async function abrirEditorOficio(oficio, aoSalvar){
         <div class="campo"><label>Setor / órgão de destino</label><select id="of-setor"><option value="">— escolher —</option>${setores.map(s => `<option value="${esc(s)}" ${o.setor === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
         <div class="campo"><label>Responsável pelo setor</label><select id="of-resp"><option value="">— escolher o setor —</option></select></div>
       </div>
-      <div class="campo"><label>Destinatário (como sai no ofício — pode editar)</label><textarea id="of-dest" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;">${esc(o.destinatario || '')}</textarea></div>
+      <div class="campo"><label>Destinatário (como sai no ofício — pode editar)</label><textarea id="of-dest" rows="3">${esc(o.destinatario || '')}</textarea></div>
       <div class="campo"><label>Começar de um modelo</label><select id="of-modelo"><option value="">— escolher (opcional) —</option>${OFICIO_MODELOS.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</select></div>
       <div class="campo"><label>Assunto</label><input type="text" id="of-assunto" maxlength="200" value="${esc(o.assunto || '')}"></div>
-      <div class="campo"><label>Texto do ofício</label><textarea id="of-corpo" rows="14" style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit;font-size:14px;line-height:1.5;padding:10px 12px;">${esc(o.corpo || '')}</textarea>
+      <div class="campo"><label>Texto do ofício</label><textarea id="of-corpo" rows="11" style="font-family:inherit;">${esc(o.corpo || '')}</textarea>
         <div style="font-size:11.5px;color:var(--texto-suave);margin-top:3px;">Linha em branco = novo parágrafo. Linhas começando com ➢ viram lista. Para tabela, use linhas com barras: <code>| TURMA | TURNO | VAGAS |</code> (a primeira linha é o cabeçalho).</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
         <button class="botao terracota pequeno" id="of-salvar" style="width:auto;">💾 Salvar</button>
@@ -11046,19 +11046,19 @@ async function abrirSetoresOficio(){
     const { data, error } = await supabase.from('oficio_destinatarios').select('*').order('setor').order('responsavel');
     const lista = data || [];
     modal.innerHTML = `
-      <div class="modal" style="max-width:980px;width:96vw;max-height:94vh;overflow-y:auto;">
+      <div class="modal" style="max-width:1100px;width:96vw;overflow-x:hidden;max-height:94vh;overflow-y:auto;">
         <div class="modal-topo"><h3>🏢 Setores e responsáveis</h3><button data-fechar>✕</button></div>
         <p style="font-size:12.5px;color:var(--texto-suave);margin:0 0 8px;">Cada linha é um responsável de um setor. O mesmo setor pode ter mais de um responsável. O que você preencher aqui sai no “destinatário” do ofício.</p>
         <div id="st-msg">${error ? `<div class="msg-erro">${esc(error.message)}</div>` : ''}</div>
-        <div style="overflow-x:auto;"><table style="width:100%;font-size:12.5px;"><thead><tr><th>Setor / órgão</th><th>Linha de cima (ex.: A secretaria…)</th><th>Tratamento</th><th>Responsável</th><th>Cargo / setor (linha de baixo)</th><th></th></tr></thead>
+        <style>.tb-setores{width:100%;table-layout:fixed;font-size:12.5px;border-collapse:collapse}.tb-setores th,.tb-setores td{padding:3px 4px !important;vertical-align:middle}.tb-setores input{width:100%;min-width:0 !important;padding:4px 6px;font-size:12.5px;box-sizing:border-box}@media(max-width:760px){.tb-setores,.tb-setores tbody,.tb-setores tr,.tb-setores td{display:block;width:100%}.tb-setores colgroup,.tb-setores thead{display:none}.tb-setores tr{border:1px solid var(--borda,#ddd);border-radius:8px;padding:6px;margin-bottom:8px}.tb-setores td::before{content:attr(data-l);display:block;font-size:11px;font-weight:700;color:var(--texto-suave);margin-top:4px}.tb-setores td:last-child{text-align:right}}</style><div><table class="tb-setores"><colgroup><col style="width:20%"><col style="width:23%"><col style="width:8%"><col style="width:19%"><col style="width:22%"><col style="width:8%"></colgroup><thead><tr><th>Setor / órgão</th><th>Linha de cima (ex.: A secretaria…)</th><th>Trat.</th><th>Responsável</th><th>Cargo / setor (linha de baixo)</th><th></th></tr></thead>
         <tbody>${lista.map(d => `<tr data-id="${d.id}">
-          <td><input type="text" data-k="setor" value="${esc(d.setor)}" style="min-width:150px"></td>
-          <td><input type="text" data-k="orgao_linha" value="${esc(d.orgao_linha || '')}" style="min-width:170px"></td>
-          <td><input type="text" data-k="tratamento" value="${esc(d.tratamento || '')}" style="width:70px" placeholder="A Sr.ª"></td>
-          <td><input type="text" data-k="responsavel" value="${esc(d.responsavel || '')}" style="min-width:150px"></td>
-          <td><input type="text" data-k="cargo_setor" value="${esc(d.cargo_setor || '')}" style="min-width:170px"></td>
-          <td style="white-space:nowrap;"><button class="btn-icone" data-salvar="${d.id}" title="Salvar esta linha">💾</button><button class="btn-icone perigo" data-excluir="${d.id}" title="Excluir">🗑️</button></td></tr>`).join('')}
-          <tr data-id="novo"><td><input type="text" data-k="setor" placeholder="+ Novo setor" style="min-width:150px"></td><td><input type="text" data-k="orgao_linha" style="min-width:170px"></td><td><input type="text" data-k="tratamento" style="width:70px"></td><td><input type="text" data-k="responsavel" style="min-width:150px"></td><td><input type="text" data-k="cargo_setor" style="min-width:170px"></td><td><button class="btn-icone" data-salvar="novo" title="Adicionar">➕</button></td></tr>
+          <td data-l="Setor / órgão"><input type="text" data-k="setor" value="${esc(d.setor)}"></td>
+          <td data-l="Linha de cima"><input type="text" data-k="orgao_linha" value="${esc(d.orgao_linha || '')}"></td>
+          <td data-l="Tratamento"><input type="text" data-k="tratamento" value="${esc(d.tratamento || '')}" placeholder="A Sr.ª" title="Tratamento: A Sr.ª, Ao Sr., V. Exa."></td>
+          <td data-l="Responsável"><input type="text" data-k="responsavel" value="${esc(d.responsavel || '')}"></td>
+          <td data-l="Cargo / setor (linha de baixo)"><input type="text" data-k="cargo_setor" value="${esc(d.cargo_setor || '')}"></td>
+          <td style="white-space:nowrap;text-align:center;"><button class="btn-icone" data-salvar="${d.id}" title="Salvar esta linha">💾</button><button class="btn-icone perigo" data-excluir="${d.id}" title="Excluir">🗑️</button></td></tr>`).join('')}
+          <tr data-id="novo"><td data-l="Setor / órgão"><input type="text" data-k="setor" placeholder="+ Novo setor"></td><td data-l="Linha de cima"><input type="text" data-k="orgao_linha"></td><td data-l="Tratamento"><input type="text" data-k="tratamento"></td><td data-l="Responsável"><input type="text" data-k="responsavel"></td><td data-l="Cargo / setor (linha de baixo)"><input type="text" data-k="cargo_setor"></td><td><button class="btn-icone" data-salvar="novo" title="Adicionar">➕</button></td></tr>
         </tbody></table></div>
       </div>`;
   }
@@ -11120,6 +11120,7 @@ function renderizarDeclaracoes(el){
     { id:'declaracao_matricula', label:'Declaração de Matrícula' },
     { id:'declaracao_frequencia', label:'Declaração de Frequência Escolar' },
     { id:'declaracao_provisoria', label:'Declaração Provisória de Transferência' },
+    { id:'declaracao_comparecimento', label:'Declaração de Comparecimento' },
   ];
   const opcoesTipo = tipos.map(t => `<option value="${t.id}" ${ESTADO.docTipo===t.id?'selected':''}>${t.label}</option>`).join('');
 
@@ -11256,6 +11257,43 @@ function renderizarDeclaracoes(el){
         </div>`;
       document.getElementById('doc-serie-provisoria').addEventListener('change', e => { ESTADO.docSerieProvisoria = { aluno: ESTADO.docAlunoId, valor: e.target.value }; });
     }
+  } else if(ESTADO.docTipo === 'declaracao_comparecimento'){
+    if(!ESTADO.docAlunoId){
+      extra.innerHTML = '<p style="font-size:12.5px;color:var(--texto-suave);margin:4px 0;">Selecione o estudante para escolher quem compareceu.</p>';
+    } else {
+      extra.innerHTML = '<p style="font-size:12.5px;color:var(--texto-suave);margin:4px 0;">Carregando responsáveis…</p>';
+      (async () => {
+        const alunoId = ESTADO.docAlunoId;
+        const { data: vs } = await supabase.from('aluno_responsavel').select('tipo, principal, responsaveis(nome, cpf)').eq('aluno_id', alunoId);
+        if(ESTADO.docAlunoId !== alunoId || ESTADO.docTipo !== 'declaracao_comparecimento') return;
+        const rotulo = { mae:'Mãe', pai:'Pai', responsavel:'Responsável', avo:'Avó/Avô', outro:'Outro' };
+        const pessoas = (vs || []).filter(v => v.responsaveis && v.responsaveis.nome)
+          .sort((a, b) => (b.principal ? 1 : 0) - (a.principal ? 1 : 0))
+          .map(v => ({ nome: v.responsaveis.nome, cpf: v.responsaveis.cpf || '', rotulo: rotulo[v.tipo] || v.tipo }));
+        const motivos = ['efetuar a renovação da matrícula', 'participar do plantão pedagógico'];
+        const agora = new Date();
+        extra.innerHTML = `
+          <div class="grade-2" style="grid-template-columns:1fr 1fr;gap:12px;margin-top:4px;">
+            <div class="campo"><label>Quem compareceu</label><select id="doc-comp-quem">${pessoas.map((x, i) => `<option value="${i}">${esc(x.nome)} (${esc(x.rotulo)})</option>`).join('')}<option value="outro">Outra pessoa (digitar o nome)</option></select></div>
+            <div class="campo" id="doc-comp-nome-box" style="display:${pessoas.length ? 'none' : 'block'};"><label>Nome de quem compareceu</label><input type="text" id="doc-comp-nome" placeholder="Nome completo" /></div>
+            <div class="campo"><label>CPF (se tiver)</label><input type="text" id="doc-comp-cpf" placeholder="000.000.000-00" value="${esc(pessoas[0]?.cpf || '')}" /></div>
+            <div class="campo"><label>Compareceu a fim de</label><select id="doc-comp-motivo">${motivos.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}<option value="outro">Outros (digitar o motivo)</option></select></div>
+            <div class="campo" id="doc-comp-motivo-box" style="display:none;"><label>Motivo (continua com “do(a) aluno(a) …”)</label><input type="text" id="doc-comp-motivo-txt" placeholder="ex.: solicitar o histórico escolar" /></div>
+            <div class="campo"><label>Dia do comparecimento</label><input type="date" id="doc-comp-data" value="${hojeISO()}" /></div>
+            <div class="campo"><label>Hora inicial e hora final</label><div style="display:flex;gap:6px;align-items:center;"><input type="time" id="doc-comp-ini" /> <span>às</span> <input type="time" id="doc-comp-fim" /></div></div>
+          </div>`;
+        const q = (id) => extra.querySelector('#' + id);
+        const aplicarQuem = () => {
+          const v = q('doc-comp-quem').value;
+          q('doc-comp-nome-box').style.display = v === 'outro' ? 'block' : 'none';
+          if(v !== 'outro') q('doc-comp-cpf').value = pessoas[Number(v)]?.cpf || ''; else q('doc-comp-cpf').value = '';
+        };
+        q('doc-comp-quem').addEventListener('change', aplicarQuem);
+        if(!pessoas.length) q('doc-comp-quem').value = 'outro';
+        q('doc-comp-motivo').addEventListener('change', () => { q('doc-comp-motivo-box').style.display = q('doc-comp-motivo').value === 'outro' ? 'block' : 'none'; });
+        extra._pessoas = pessoas;
+      })();
+    }
   } else {
     extra.innerHTML = '';
   }
@@ -11269,6 +11307,7 @@ function renderizarDeclaracoes(el){
     const assinatura = document.getElementById('doc-assinatura').value;
     let meses = [];
     let serieProvisoria = '';
+    let comparecimento = null;
     if(ESTADO.docTipo === 'declaracao_frequencia'){
       meses = Array.from(extra.querySelectorAll('.doc-freq-percentual')).map(campo => ({
         nome: MESES_EXTENSO[parseInt(campo.dataset.mes,10)-1],
@@ -11277,6 +11316,18 @@ function renderizarDeclaracoes(el){
     } else if(ESTADO.docTipo === 'declaracao_provisoria'){
       const campoSerie = document.getElementById('doc-serie-provisoria');
       serieProvisoria = campoSerie ? campoSerie.value : '';
+    } else if(ESTADO.docTipo === 'declaracao_comparecimento'){
+      const g = (id) => { const e = extra.querySelector('#' + id); return e ? e.value.trim() : ''; };
+      if(!extra.querySelector('#doc-comp-quem')){ msg.innerHTML = `<div class="msg-erro">Aguarde carregar os dados de comparecimento.</div>`; return; }
+      const quem = g('doc-comp-quem');
+      const nomePessoa = quem === 'outro' ? g('doc-comp-nome') : (extra._pessoas[Number(quem)]?.nome || '');
+      if(!nomePessoa){ msg.innerHTML = `<div class="msg-erro">Informe quem compareceu.</div>`; return; }
+      const motivoSel = g('doc-comp-motivo');
+      const motivo = motivoSel === 'outro' ? g('doc-comp-motivo-txt') : motivoSel;
+      if(!motivo){ msg.innerHTML = `<div class="msg-erro">Informe o motivo do comparecimento.</div>`; return; }
+      if(!g('doc-comp-data')){ msg.innerHTML = `<div class="msg-erro">Informe o dia do comparecimento.</div>`; return; }
+      if(!g('doc-comp-ini') || !g('doc-comp-fim')){ msg.innerHTML = `<div class="msg-erro">Informe a hora inicial e a hora final.</div>`; return; }
+      comparecimento = { nome: nomePessoa, cpf: g('doc-comp-cpf'), motivo, data: g('doc-comp-data'), ini: g('doc-comp-ini'), fim: g('doc-comp-fim') };
     }
     const btn = document.getElementById('btn-gerar-documento');
     btn.disabled = true; btn.textContent = 'Gerando…';
@@ -11296,7 +11347,7 @@ function renderizarDeclaracoes(el){
         }
       }
     }
-    await gerarDocumento(ESTADO.docTipo, aluno, { dataDoc, assinatura, meses, serieProvisoria });
+    await gerarDocumento(ESTADO.docTipo, aluno, { dataDoc, assinatura, meses, serieProvisoria, comparecimento });
     btn.disabled = false; btn.textContent = 'Gerar documento';
     if(alteradosAgora.length){
       renderizarDeclaracoes(el);
@@ -13249,6 +13300,7 @@ async function gerarDocumento(tipo, aluno, extras){
     declaracao_matricula: 'DECLARAÇÃO DE MATRÍCULA',
     declaracao_frequencia: 'DECLARAÇÃO DE FREQUÊNCIA ESCOLAR',
     declaracao_provisoria: 'DECLARAÇÃO PROVISÓRIA DE TRANSFERÊNCIA',
+    declaracao_comparecimento: 'DECLARAÇÃO DE COMPARECIMENTO',
   }[tipo];
 
   let corpo = '';
@@ -13258,6 +13310,12 @@ async function gerarDocumento(tipo, aluno, extras){
     const linhasMeses = extras.meses.map(m => `<p style="margin:2px 0;">${esc(m.nome)}: <b>${esc(m.percentual)}</b></p>`).join('');
     corpo = `<p class="doc-texto">Declaramos para os devidos fins que o(a) estudante <b>${esc(aluno.nome)}</b> filho(a) de ${formatarFiliacao(nomePai, nomeMae)}, nascido(a) em <b>${dataPorExtenso(aluno.data_nascimento)}</b>, está devidamente matriculado(a) nesta Unidade de Ensino, na turma <b>${esc(nomeTurma)}</b> do ${esc(ensino).toLowerCase()} no turno da <b>${esc(turno)}</b> no ano corrente, obtendo como percentual de frequência:</p>
       <div style="margin:10px 0 0 0;text-align:left;">${linhasMeses}</div>`;
+  } else if(tipo === 'declaracao_comparecimento'){
+    const c = extras.comparecimento;
+    const dataNum = c.data.split('-').reverse().join('/');
+    const horario = c.ini && c.fim ? ` no horário das <b>${esc(c.ini)} às ${esc(c.fim)} h</b>` : (c.ini ? ` a partir das <b>${esc(c.ini)} h</b>` : '');
+    const turmaTxt = turma ? `, <b>${esc(turma.nome)}</b>` : '';
+    corpo = `<p class="doc-texto">Declaramos para os devidos fins que <b>${esc(c.nome.toUpperCase())}</b>${c.cpf ? `, inscrito(a) sob o Nº de CPF <b>${esc(c.cpf)}</b>,` : ''} compareceu a esta unidade de ensino a fim de ${esc(c.motivo)} do(a) aluno(a) <b>${esc(aluno.nome.toUpperCase())}</b>${turmaTxt}, no dia <b>${dataNum}</b>${horario}.</p>`;
   } else if(tipo === 'declaracao_provisoria'){
     corpo = `
       <table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-size:13px;">
@@ -13283,9 +13341,10 @@ async function gerarDocumento(tipo, aluno, extras){
     <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" />
     <title>${titulo} - ${esc(aluno.nome)}</title>
     <style>
-      @page{ size: A4; margin: 10mm 12mm 14mm; }
+      @page{ size: A4; margin: ${tipo === 'declaracao_provisoria' ? '12mm 22mm 16mm' : '10mm 12mm 14mm'}; }
       *{ box-sizing:border-box; }
       body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px;line-height:1.6;}
+      table{ table-layout:fixed; }
       .cabecalho-doc{text-align:center;padding-bottom:6px;margin-bottom:16px;}
       .cabecalho-doc img{width:70px;height:70px;display:block;margin:0 auto 6px;}
       .cabecalho-doc .orgao{font-size:15px;margin:0;line-height:1.4;}
