@@ -506,7 +506,7 @@ function estadoPadraoAbas(){
     docAlunoId: '',
     docAssinatura: 'gestora',
     docTurmaId: '',
-    subDocumentos: 'solicitacoes',
+    subDocumentos: '',
     solicMsgSucesso: null,
     histEscAlunoId: '',
     histEscTurmaId: '',
@@ -11117,21 +11117,36 @@ async function abrirSetoresOficio(){
 }
 
 function renderizarDocumentos(el){
-  const abas = [
-    { id:'solicitacoes', label:'Solicitações' },
-    { id:'declaracoes', label:'Declarações' },
-    { id:'historico_escolar', label:'Histórico Escolar' },
-    { id:'ficha_notas', label:'Ficha Individual das Notas' },
-    ...(ESTADO.perfil.role === 'admin' ? [{ id:'oficios', label:'Ofícios' }] : []),
+  const secoes = [
+    { id:'solicitacoes', label:'Solicitações', ic:'📥', desc:'Pedidos de documentos feitos pelas famílias' },
+    { id:'declaracoes', label:'Declarações', ic:'📄', desc:'Matrícula, frequência, transferência e comparecimento' },
+    { id:'historico_escolar', label:'Histórico Escolar', ic:'🎓', desc:'Inserir e consultar históricos' },
+    { id:'ficha_notas', label:'Ficha Individual das Notas', ic:'📝', desc:'Notas por estudante' },
+    ...(ESTADO.perfil.role === 'admin' ? [{ id:'oficios', label:'Ofícios', ic:'✉️', desc:'Numeração automática, setores e responsáveis' }] : []),
   ];
-  const barra = abas.map(a => `<button class="aba-cadastro ${ESTADO.subDocumentos===a.id?'ativa':''}" data-aba="${a.id}">${a.label}</button>`).join('');
+  const atual = secoes.find(x => x.id === ESTADO.subDocumentos);
+  if(!atual){
+    ESTADO.subDocumentos = '';
+    el.innerHTML = `
+      <div class="cabecalho-pagina" style="margin-bottom:10px;"><div><h2>Documentos</h2><p>Emissão de declarações e histórico escolar da secretaria</p></div></div>
+      <div class="painel"><div style="padding:12px 14px;"><div class="doc-botoes menu">
+        ${secoes.map(x => `<button type="button" class="doc-botao" data-secao="${x.id}"><span class="ic">${x.ic}</span><span><b>${x.label}</b><small>${x.desc}</small></span></button>`).join('')}
+      </div></div></div>`;
+    el.querySelectorAll('[data-secao]').forEach(b => b.addEventListener('click', () => {
+      ESTADO.subDocumentos = b.dataset.secao;
+      if(b.dataset.secao === 'declaracoes') ESTADO.docTela = 'menu';
+      renderizarDocumentos(el);
+    }));
+    return;
+  }
   el.innerHTML = `
-    <div class="cabecalho-pagina" style="margin-bottom:10px;"><div><h2>Documentos</h2><p>Emissão de declarações e histórico escolar da secretaria</p></div></div>
-    <div class="subtabs" style="margin-bottom:10px;">${barra}</div>
+    <div class="doc-topo-form" style="margin-bottom:10px;"><button type="button" id="btn-docs-voltar" class="botao secundario pequeno" style="width:auto;">← Voltar</button><h3 style="margin:0;font-size:17px;">${atual.ic} ${atual.label}</h3></div>
     <div id="conteudo-documentos"></div>`;
-  el.querySelectorAll('.aba-cadastro').forEach(b => b.addEventListener('click', () => {
-    ESTADO.subDocumentos = b.dataset.aba; renderizarDocumentos(el);
-  }));
+  el.querySelector('#btn-docs-voltar').addEventListener('click', () => {
+    if(ESTADO.subDocumentos === 'declaracoes' && ESTADO.docTela === 'form') ESTADO.docTela = 'menu';
+    else ESTADO.subDocumentos = '';
+    renderizarDocumentos(el);
+  });
   const alvo = el.querySelector('#conteudo-documentos');
   if(ESTADO.subDocumentos === 'historico_escolar') renderizarHistoricoEscolar(alvo);
   else if(ESTADO.subDocumentos === 'solicitacoes') renderizarSolicitacoes(alvo);
@@ -11172,7 +11187,7 @@ function renderizarDeclaracoes(el){
   const tipoAtual = tipos.find(t => t.id === ESTADO.docTipo) || tipos[0];
   el.innerHTML = `
     <div class="painel doc-compacto">
-      <div class="barra" style="padding:10px 14px;"><div class="doc-topo-form" style="margin:0;"><button type="button" id="btn-doc-voltar" class="botao secundario pequeno" style="width:auto;">← Voltar</button><strong style="font-size:14px;">${tipoAtual.ic} ${tipoAtual.label}</strong></div></div>
+      <div class="barra" style="padding:10px 14px;"><div class="doc-topo-form" style="margin:0;"><strong style="font-size:14px;">${tipoAtual.ic} ${tipoAtual.label}</strong></div></div>
       <div style="padding:10px 14px;">
         <div class="doc-passo">1. Escolha o estudante</div>
         <div class="grade-2 doc-linha-aluno" style="grid-template-columns:1fr 1fr;gap:12px;">
@@ -11190,7 +11205,6 @@ function renderizarDeclaracoes(el){
       </div>
     </div>`;
 
-  document.getElementById('btn-doc-voltar').addEventListener('click', () => { ESTADO.docTela = 'menu'; renderizarDeclaracoes(el); });
   el.querySelectorAll('[data-doc-assin]').forEach(b => b.addEventListener('click', () => {
     ESTADO.docAssinatura = b.dataset.docAssin;
     document.getElementById('doc-assinatura').value = b.dataset.docAssin;
