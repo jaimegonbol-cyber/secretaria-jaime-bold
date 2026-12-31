@@ -20650,6 +20650,12 @@ async function renderizarRelAutorizacoes(el){
   const qtd = A.modo === 'turma' ? turmas.filter(t => marcadasT.has(t.id)).reduce((n, t) => n + alunosFardamentoDaTurma(t.id).length, 0) : A.alunos.length;
   const termo = A.busca.trim().toLowerCase();
   const listaAlunos = ativos.filter(x => !termo || x.a.nome.toLowerCase().includes(termo) || x.t.nome.toLowerCase().includes(termo));
+  const chipsSel = (itens, vazio) => itens.length
+    ? itens.map(x => `<span style="display:inline-block;background:#e8f0fb;border:1px solid #b9cfee;color:#1f4f8f;border-radius:99px;padding:2px 10px;font-size:12.5px;font-weight:600;">${esc(x)}</span>`).join(' ')
+    : `<span style="font-size:12.5px;color:var(--texto-suave);">${vazio}</span>`;
+  const selTurmasTxt = turmas.filter(t => marcadasT.has(t.id)).map(t => `${t.nome} · ${t.turno}`);
+  const selAlunosArr = ativos.filter(x => marcadosA.has(x.a.id)).map(x => `${x.a.nome} — ${x.t.nome}`);
+  const selAlunosTxt = selAlunosArr.length > 12 ? [...selAlunosArr.slice(0, 12), `+ ${selAlunosArr.length - 12} estudantes`] : selAlunosArr;
   const caixa = (marcada) => `display:flex;align-items:center;gap:8px;font-size:13.5px;padding:6px 10px;border:1px solid var(--borda);border-radius:8px;cursor:pointer;background:${marcada ? 'var(--areia-escura)' : 'transparent'};`;
   el.innerHTML = `
     <div class="painel" style="margin-bottom:14px;">
@@ -20667,7 +20673,7 @@ async function renderizarRelAutorizacoes(el){
         <div class="campo" style="margin:0;grid-column:span 2;"><label>Endereço</label><input type="text" id="aut-endereco" value="${esc(A.endereco)}" /></div>
         <div class="campo" style="margin:0;"><label>Saída do transporte (deixe vazio se não houver)</label><input type="time" id="aut-saida" value="${esc(A.saida)}" /></div>
         <div class="campo" style="margin:0;"><label>Local de concentração / embarque</label><input type="text" id="aut-concentracao" value="${esc(A.concentracao)}" /></div>
-        <div class="campo" style="margin:0;grid-column:1/-1;"><label>Observações / recomendações (opcional)</label><textarea id="aut-obs" rows="2" placeholder="Ex.: Recomendamos o uso do fardamento e trazer uma garrafa com água.">${esc(A.obs)}</textarea></div>
+        <div class="campo" style="margin:0;grid-column:1/-1;"><label>Observações / recomendações (opcional)</label><textarea id="aut-obs" rows="6" style="width:100%;min-height:130px;resize:vertical;font-size:14px;line-height:1.5;" placeholder="Ex.: Recomendamos o uso do fardamento e trazer uma garrafa com água.">${esc(A.obs)}</textarea></div>
       </div>
     </div>
     <div class="painel">
@@ -20684,6 +20690,7 @@ async function renderizarRelAutorizacoes(el){
             <button class="botao secundario pequeno" id="aut-todas" style="width:auto;">Selecionar todas</button>
             <button class="botao secundario pequeno" id="aut-nenhuma" style="width:auto;">Limpar</button>
           </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;background:#f6f9fd;border:1px solid #dbe6f5;border-radius:10px;"><b style="font-size:12.5px;">Selecionadas (${selTurmasTxt.length}):</b> ${chipsSel(selTurmasTxt, 'nenhuma turma selecionada')}</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;">
             ${turmas.map(t => `<label style="${caixa(marcadasT.has(t.id))}"><input type="checkbox" data-aut-turma="${t.id}" ${marcadasT.has(t.id)?'checked':''} style="width:auto;margin:0;" /> ${esc(t.nome)} · ${esc(t.turno)} <span style="color:var(--texto-suave);font-size:12px;">(${alunosFardamentoDaTurma(t.id).length})</span></label>`).join('')}
           </div>
@@ -20695,6 +20702,7 @@ async function renderizarRelAutorizacoes(el){
             <button class="botao secundario pequeno" id="aut-marcar-lista" style="width:auto;">Marcar os listados</button>
             <button class="botao secundario pequeno" id="aut-limpar-alunos" style="width:auto;">Limpar seleção</button>
           </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;background:#f6f9fd;border:1px solid #dbe6f5;border-radius:10px;"><b style="font-size:12.5px;">Selecionados (${selAlunosArr.length}):</b> ${chipsSel(selAlunosTxt, 'nenhum estudante selecionado')}</div>
           <div style="max-height:300px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;">
             ${listaAlunos.slice(0, 400).map(({ a, t }) => `<label style="${caixa(marcadosA.has(a.id))}"><input type="checkbox" data-aut-aluno="${a.id}" ${marcadosA.has(a.id)?'checked':''} style="width:auto;margin:0;" /> <span>${esc(a.nome)} <span style="color:var(--texto-suave);font-size:12px;">· ${esc(t.nome)}</span></span></label>`).join('') || '<span style="font-size:13px;color:var(--texto-suave);">Nenhum estudante encontrado.</span>'}
           </div>
